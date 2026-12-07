@@ -42,6 +42,11 @@ jobs:
       - name: Extract image metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        env:
+          # The source annotation is what connects a package to its repository
+          # in the registry, so it has to be attached to the image index of a
+          # multi-architecture build as well as to the image manifests.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: ${{ env.REGISTRY }}/${{ steps.imagename.outputs.name }}
           tags: |
@@ -73,6 +78,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: mode=max
@@ -142,7 +148,7 @@ jobs:
           import urllib.request
 
           OWNER = os.environ["OWNER"]
-          PACKAGE = os.environ["PACKAGE"]
+          PACKAGE = os.environ["PACKAGE"].lower()
           REPOSITORY = f"{OWNER}/{PACKAGE}".lower()
           TOKEN = os.environ["GH_TOKEN"]
           REGISTRY = os.environ.get("REGISTRY", "ghcr.io")
