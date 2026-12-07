@@ -1,0 +1,19 @@
+# Default owners for everything in the repository.
+* @divyanshakya966
+
+# Security-sensitive paths require an explicit review.
+/.github/workflows/ @divyanshakya966
+/.github/dependabot.yml @divyanshakya966
+/src/bastron/agent/system_tools.py @divyanshakya966
+/src/bastron/agent/approval.py @divyanshakya966
+/src/bastron/agent/brain.py @divyanshakya966
+/src/bastron/agent/tools.py @divyanshakya966
+/src/bastron/agent/config.py @divyanshakya966
+/src/bastron/agent/memory.py @divyanshakya966
+/src/bastron/agent/knowledge_base.py @divyanshakya966
+/src/bastron/security/ @divyanshakya966
+/src/bastron/web/ @divyanshakya966
+/src/bastron/cli.py @divyanshakya966
+/Dockerfile @divyanshakya966
+/pyproject.toml @divyanshakya966
+/packaging/ @divyanshakya966

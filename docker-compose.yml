@@ -1,0 +1,50 @@
+services:
+  bastron:
+    build:
+      context: .
+      args:
+        APP_VERSION: "1.2.0"
+    image: ghcr.io/divyanshakya966/bastron:1.2.0
+    container_name: bastron
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      BASTRON_MODEL: "llama3"
+      BASTRON_HOST: "0.0.0.0"
+      BASTRON_PORT: "8000"
+      BASTRON_DATA_DIR: "/app/data"
+      BASTRON_REPORTS_DIR: "/app/reports"
+      BASTRON_API_TOKEN: "${BASTRON_API_TOKEN:?set BASTRON_API_TOKEN in your .env file}"
+      BASTRON_MAX_UPLOAD_BYTES: "5242880"
+      BASTRON_RATE_LIMIT_PER_MINUTE: "60"
+      LOG_LEVEL: "INFO"
+      BASTRON_LOG_FORMAT: "json"
+      OLLAMA_HOST: "http://host.docker.internal:11434"
+    volumes:
+      - bastron-data:/app/data
+      - bastron-reports:/app/reports
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+volumes:
+  bastron-data:
+  bastron-reports:

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bastron — Local Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="/static/bastron-logo.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">
+      <img src="/static/bastron-logo.svg" alt="" width="40" height="40">
+      <h1>Bastron</h1>
+    </div>
+    <div class="meta">Local & private — everything stays on this machine</div>
+  </div>
+  <div class="meta" id="header-meta">loading…</div>
+</header>
+
+<main>
+  <section id="auth-panel" class="hidden">
+    <h2>Authentication</h2>
+    <label for="auth-token">API token</label>
+    <input type="password" id="auth-token" autocomplete="off" placeholder="paste the BASTRON_API_TOKEN value">
+    <button id="auth-save" class="secondary">Apply token</button>
+    <div class="status" id="auth-status"></div>
+  </section>
+
+  <section>
+    <h2>Chat</h2>
+    <label for="chat-message">Message</label>
+    <textarea id="chat-message" placeholder="Ask about Log4Shell, review a snippet, explain a CVE…"></textarea>
+    <button id="chat-send">Send</button>
+    <div class="status" id="chat-status"></div>
+    <pre class="output" id="chat-output">No messages yet.</pre>
+  </section>
+
+  <section>
+    <h2>Log analysis</h2>
+    <label for="log-file">Upload a log file</label>
+    <input type="file" id="log-file">
+    <button id="log-send">Analyse</button>
+    <div class="status" id="log-status"></div>
+    <pre class="output" id="log-output">Upload a log file to scan it for threats.</pre>
+  </section>
+
+  <section>
+    <h2>Code review</h2>
+    <label for="code-file">Upload a source file</label>
+    <input type="file" id="code-file">
+    <button id="code-send">Review</button>
+    <div class="status" id="code-status"></div>
+    <pre class="output" id="code-output">Upload a source file to review it for security issues.</pre>
+  </section>
+
+  <section>
+    <h2>CVE lookup</h2>
+    <label for="cve-id">CVE identifier</label>
+    <input type="text" id="cve-id" placeholder="CVE-2021-44228">
+    <label for="cve-live" class="inline-check">
+      <input type="checkbox" id="cve-live"> Live API lookup
+    </label>
+    <button id="cve-send">Explain</button>
+    <div class="status" id="cve-status"></div>
+    <pre class="output" id="cve-output">Look up a CVE in the local knowledge base or query the live API.</pre>
+  </section>
+
+  <section>
+    <h2>Agent status</h2>
+    <ul class="stats" id="stats-list"><li>loading…</li></ul>
+    <button class="secondary" id="stats-refresh">Refresh</button>
+  </section>
+
+  <section>
+    <h2>Tools</h2>
+    <ul class="stats" id="tools-list"><li>loading…</li></ul>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

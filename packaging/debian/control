@@ -1,0 +1,57 @@
+Source: bastron
+Section: utils
+Priority: optional
+Maintainer: Bastron maintainers <noreply@example.invalid>
+Build-Depends: debhelper-compat (= 13),
+               dh-python,
+               pybuild-plugin-pyproject,
+               python3-all,
+               python3-setuptools,
+               python3-pytest,
+               python3-requests,
+               python3-rich
+Standards-Version: 4.6.2
+Homepage: https://github.com/divyanshakya966/Bastron
+Rules-Requires-Root: no
+
+Package: python3-bastron
+Architecture: all
+Multi-Arch: foreign
+Depends: ${python3:Depends},
+         ${misc:Depends},
+         python3-requests,
+         python3-rich
+Description: Local-first security and engineering toolkit
+ Bastron is an offline-first assistant for security analysis and software
+ development. It analyses logs, parses scan output, explains vulnerabilities,
+ reviews source code, audits dependencies and runs static analysis without
+ sending data to a third party.
+ .
+ This package contains the Python modules. Install the "bastron" package
+ to get the "bastron" command.
+
+Package: bastron
+Architecture: all
+Depends: ${misc:Depends},
+         python3-bastron (= ${binary:Version})
+Recommends: python3-bandit,
+            python3-pip-audit
+Description: Local-first security and engineering toolkit
+ Bastron is an offline-first assistant for security analysis and software
+ development. It analyses logs, parses scan output, explains vulnerabilities,
+ reviews source code, audits dependencies and runs static analysis without
+ sending data to a third party.
+ .
+ The package installs the "bastron" command. The web dashboard needs the
+ optional "bastron-web" package.
+
+Package: bastron-web
+Architecture: all
+Depends: ${misc:Depends},
+         bastron (= ${binary:Version}),
+         python3-fastapi,
+         python3-uvicorn,
+         python3-multipart
+Description: Bastron web dashboard runtime
+ The FastAPI and uvicorn runtime required by the Bastron local web
+ dashboard. Install this package to run "bastron --serve".

@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""
+Compatibility entry point for running Bastron from a source checkout.
+
+The supported way to run the tool is the installed `bastron` command:
+
+    pip install bastron
+    bastron --help
+
+This shim exists so that `python main.py ...` keeps working for contributors
+and for the scripts in the documentation. It simply delegates to the same
+entry point the console script uses.
+"""
+
+import os
+import sys
+
+try:
+    from bastron.cli import main
+except ModuleNotFoundError:
+    # Running from a checkout that has not been installed yet.
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
+    from bastron.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

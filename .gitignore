@@ -1,0 +1,67 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Environment files (NEVER commit these)
+.env
+*.env.local
+
+# Local configuration (personal model choices, tokens, never commit)
+config.local.json
+config.local.yaml
+config.local.toml
+
+# Data / databases
+data/memory.db
+data/vector_index.json
+data/chroma/
+*.db
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Reports output
+reports/
+*.pdf
+
+# CI scratch space
+tmp/
+
+# Packaging build trees and archives
+.debian-build/
+.rpmbuild/
+*.deb
+*.rpm
+
+# Sensitive scan outputs (never commit)
+scans/
+*.nmap
+*.xml

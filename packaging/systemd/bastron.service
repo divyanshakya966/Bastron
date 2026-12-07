@@ -1,0 +1,42 @@
+[Unit]
+Description=Bastron security and engineering dashboard
+Documentation=https://github.com/divyanshakya966/Bastron
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bastron
+Group=bastron
+WorkingDirectory=/var/lib/bastron
+EnvironmentFile=-/etc/default/bastron
+EnvironmentFile=-/etc/sysconfig/bastron
+Environment=BASTRON_HOST=127.0.0.1
+Environment=BASTRON_PORT=8000
+Environment=BASTRON_DATA_DIR=/var/lib/bastron
+Environment=BASTRON_REPORTS_DIR=/var/lib/bastron/reports
+Environment=BASTRON_LOG_FORMAT=json
+Environment=BASTRON_LOG_FILE=/var/log/bastron/bastron.log
+ExecStart=/usr/bin/bastron --serve
+Restart=on-failure
+RestartSec=5
+
+# Hardening. The service only ever writes to the state and log directories
+# that are listed in ReadWritePaths.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/bastron /var/log/bastron
+
+[Install]
+WantedBy=multi-user.target

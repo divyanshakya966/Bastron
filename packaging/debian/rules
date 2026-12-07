@@ -1,0 +1,67 @@
+#!/usr/bin/make -f
+#
+# Debian packaging rules for Bastron.
+#
+# The package is built with the "dh_python3" sequence and the PEP 517
+# pybuild plugin, so that the "bastron" console script lands in /usr/bin,
+# exactly like the other security tools shipped by Kali Linux.
+
+export PYBUILD_NAME=bastron
+export PYBUILD_PLUGIN=pyproject
+export PYBUILD_BUILD_OPTIONS=--wheel
+export PYBUILD_INSTALL_OPTIONS=--no-deps
+export DH_VERBOSE=1
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_install:
+	dh_auto_install
+	# Install the shell completion for bash and zsh.
+	install -d debian/bastron/usr/share/bash-completion/completions
+	install -m 0644 packaging/completions/bastron.bash \
+		debian/bastron/usr/share/bash-completion/completions/bastron
+	install -d debian/bastron/usr/share/zsh/site-functions
+	install -m 0644 packaging/completions/_bastron \
+		debian/bastron/usr/share/zsh/site-functions/_bastron
+	# Install the systemd unit and the environment file. The same assets
+	# are used by the RPM package.
+	install -d debian/bastron/lib/systemd/system
+	install -m 0644 packaging/systemd/bastron.service \
+		debian/bastron/lib/systemd/system/bastron.service
+	install -d debian/bastron/etc/default
+	install -m 0644 packaging/systemd/bastron.default \
+		debian/bastron/etc/default/bastron
+	install -d debian/bastron/usr/lib/tmpfiles.d
+	install -m 0644 packaging/systemd/bastron.tmpfiles \
+		debian/bastron/usr/lib/tmpfiles.d/bastron.conf
+	# Create the service account.
+	install -d debian/bastron/var/lib/bastron
+	install -d debian/bastron/var/lib/bastron/reports
+	install -d debian/bastron/var/log/bastron
+
+override_dh_install:
+	dh_install
+	# dh_python3 places the modules and the console script in the
+	# python3-bastron package. The command belongs to the bastron
+	# package and the dashboard modules to the bastron-web package.
+	if [ -f debian/python3-bastron/usr/bin/bastron ]; then \
+		install -d debian/bastron/usr/bin; \
+		mv debian/python3-bastron/usr/bin/bastron \
+			debian/bastron/usr/bin/bastron; \
+	fi
+	set -e; \
+	for site in debian/python3-bastron/usr/lib/python3*/dist-packages; do \
+		if [ -d "$$site/bastron/web" ]; then \
+			target="debian/bastron-web/usr/lib/python3/dist-packages/bastron"; \
+			mkdir -p "$$target"; \
+			mv "$$site/bastron/web" "$$target/"; \
+		fi; \
+	done
+
+override_dh_auto_test:
+	# The suite is hermetic: no live Ollama endpoint and no network access.
+	PYTHONPATH=$(CURDIR)/src python3 -m pytest tests/ -q
+
+override_dh_installsystemd:
+	dh_installsystemd -p bastron --name=bastron --no-start

@@ -1,0 +1,3 @@
+d /var/lib/bastron 0750 bastron bastron -
+d /var/lib/bastron/reports 0750 bastron bastron -
+d /var/log/bastron 0750 bastron bastron -
