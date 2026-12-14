@@ -129,7 +129,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Upload SARIF to GitHub code scanning
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-filesystem
@@ -189,7 +189,7 @@ jobs:
           --exclude 'packaging/'
 
       - name: Upload Semgrep SARIF
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -242,7 +242,7 @@ jobs:
           publish_results: true
 
       - name: Upload the Scorecard SARIF
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: results.sarif
           category: scorecard
