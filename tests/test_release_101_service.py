@@ -1,6 +1,7 @@
 """Lifecycle tests for the managed background dashboard process."""
 
 import json
+import os
 import stat
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -46,7 +47,8 @@ def test_start_dashboard_writes_state_logs_and_stops(monkeypatch, tmp_path):
     assert result["ready"] is True
     assert result["pid"] == 4242
     assert state_path.exists()
-    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
     assert log_path.exists()
 
     monkeypatch.setattr(service, "_is_bastron_process", lambda pid: pid == 4242)

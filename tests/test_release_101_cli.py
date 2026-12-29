@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 import bastron.ui.cli as cli_module
-from bastron.ui.cli import CLI
 
 
 class _Memory:
@@ -117,7 +116,7 @@ def _make_cli(tmp_path, memory=None):
     config = _make_config(tmp_path)
     config.config_file.write_text("{}")
     brain = _Brain(config, memory=memory)
-    return CLI(brain), brain
+    return cli_module.CLI(brain), brain
 
 
 def test_up_status_down_commands(monkeypatch, tmp_path, capsys):
@@ -225,7 +224,7 @@ def test_doctor_and_update_commands(monkeypatch, tmp_path, capsys):
     config = _make_config(tmp_path)
     config.config_file.write_text("{}")
     brain = _Brain(config, memory=_Memory())
-    interface = CLI(brain)
+    interface = cli_module.CLI(brain)
 
     class _Response:
         def __init__(self, payload=None, status=200):

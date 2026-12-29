@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import stat
 from types import SimpleNamespace
 
@@ -96,11 +97,14 @@ def test_write_default_config_sets_private_permissions(tmp_path):
     written = write_default_config(path)
 
     assert written == path
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     with pytest.raises(FileExistsError):
         write_default_config(path)
-    assert stat.S_IMODE(write_default_config(path, force=True).stat().st_mode) == 0o600
+    rewritten = write_default_config(path, force=True)
+    if os.name != "nt":
+        assert stat.S_IMODE(rewritten.stat().st_mode) == 0o600
 
 
 def test_init_migrates_legacy_config_and_preserves_existing(tmp_path, monkeypatch, capsys):
@@ -118,9 +122,10 @@ def test_init_migrates_legacy_config_and_preserves_existing(tmp_path, monkeypatc
     interface._cmd_init("")
     assert canonical.exists()
     assert json.loads(canonical.read_text())["model"] == "legacy-model"
-    assert stat.S_IMODE(canonical.stat().st_mode) == 0o600
-    assert stat.S_IMODE(canonical.parent.stat().st_mode) == 0o700
-    assert stat.S_IMODE(legacy.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(canonical.stat().st_mode) == 0o600
+        assert stat.S_IMODE(canonical.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(legacy.stat().st_mode) == 0o600
     assert "Migrated legacy config" in capsys.readouterr().out
 
     canonical.write_text(json.dumps({"model": "custom-model"}))
@@ -279,9 +284,9 @@ def test_nmap_machine_output_via_cli(tmp_path, capsys, monkeypatch):
     scan = tmp_path / "scan.txt"
     scan.write_text("Nmap scan report for 10.0.0.1\n445/tcp open microsoft-ds\n")
 
-    from bastron.cli import main
+    import bastron.cli as cli_module
 
-    code = main(["--nmap", str(scan), "--json", "--no-memory"])
+    code = cli_module.main(["--nmap", str(scan), "--json", "--no-memory"])
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["tool"] == "nmap-parser"
@@ -291,12 +296,12 @@ def test_nmap_machine_output_via_cli(tmp_path, capsys, monkeypatch):
 def test_check_password_machine_output_via_cli(capsys, monkeypatch):
     import requests
 
-    import bastron.cli as cli
+    import bastron.cli as cli_module
 
     monkeypatch.setattr(requests, "get", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("offline")))
-    monkeypatch.setattr(cli, "_read_password_stdin", lambda: "z9!Kq2#vLp7@Tt")
+    monkeypatch.setattr(cli_module, "_read_password_stdin", lambda: "z9!Kq2#vLp7@Tt")
 
-    code = cli.main(["--check-password", "--json", "--no-memory"])
+    code = cli_module.main(["--check-password", "--json", "--no-memory"])
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["tool"] == "password-checker"
@@ -305,17 +310,17 @@ def test_check_password_machine_output_via_cli(capsys, monkeypatch):
 
 
 def test_validate_args_rejects_conflicting_flags():
-    from bastron.cli import build_parser, validate_args
+    import bastron.cli as cli_module
 
-    parser = build_parser()
+    parser = cli_module.build_parser()
     args = parser.parse_args(["--sast", ".", "--deps", "."])
     with pytest.raises(SystemExit):
-        validate_args(parser, args)
+        cli_module.validate_args(parser, args)
 
     args = parser.parse_args(["--serve", "--json"])
     with pytest.raises(SystemExit):
-        validate_args(parser, args)
+        cli_module.validate_args(parser, args)
 
     args = parser.parse_args(["--sast", ".", "--json", "--sarif"])
     with pytest.raises(SystemExit):
-        validate_args(parser, args)
+        cli_module.validate_args(parser, args)

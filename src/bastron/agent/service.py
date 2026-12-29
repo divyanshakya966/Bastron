@@ -9,6 +9,7 @@ to the SQLite database and can be inspected or removed safely.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -36,10 +37,8 @@ def _write_private(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(content, encoding="utf-8")
-    try:
+    with contextlib.suppress(OSError):
         os.chmod(temporary, 0o600)
-    except OSError:
-        pass
     temporary.replace(path)
 
 
@@ -52,6 +51,45 @@ def _read_state(config: Config) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _pid_exists(pid: int) -> bool:
+    """Return True when a process with the given PID exists."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":  # pragma: no cover - exercised on Windows only
+        import ctypes
+        from ctypes import wintypes
+
+        process_query_limited_information = 0x1000
+        still_active = 259
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            return False
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def _is_bastron_process(pid: int) -> bool:
     """Check that a PID still belongs to a Bastron dashboard process.
 
@@ -60,14 +98,8 @@ def _is_bastron_process(pid: int) -> bool:
     without /proc we fall back to checking that the process exists, because
     the state file is private to the current user.
     """
-    if pid <= 0:
+    if not _pid_exists(pid):
         return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
 
     proc = Path(f"/proc/{pid}/cmdline")
     if proc.exists():
@@ -252,6 +284,7 @@ def _terminate(pid: int, timeout: float = 6.0) -> bool:
         else:  # pragma: no cover - exercised on Windows only
             os.kill(pid, signal.SIGTERM)
     except OSError:
+        # The process exited between the check and the signal; verify below.
         pass
     return not _is_bastron_process(pid)
 

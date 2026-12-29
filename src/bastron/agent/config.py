@@ -694,16 +694,12 @@ def write_default_config(path: Path | None = None, force: bool = False) -> Path:
         raise FileExistsError(str(path))
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path == GLOBAL_CONFIG_PATH.expanduser():
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(path.parent, 0o700)
-        except OSError:
-            pass
     payload = json.dumps(DEFAULT_CONFIG, indent=2) + "\n"
     path.write_text(payload, encoding="utf-8")
-    try:
+    with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
-    except OSError:
-        pass
     return path
 
 

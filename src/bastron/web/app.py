@@ -607,12 +607,17 @@ def create_app(
     @app.get("/api/exports/{filename}", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
     def download_export(filename: str):
         """Download a report exported by this server."""
-        safe_name = os.path.basename(filename)
-        if safe_name != filename or safe_name in ("", ".", ".."):
+        if filename in ("", ".", "..") or os.path.basename(filename) != filename:
             raise HTTPException(status_code=400, detail="invalid filename")
-        root = Path(config.reports_dir).resolve()
-        target = (root / safe_name).resolve()
-        if root != target.parent or not target.is_file():
+
+        from bastron.agent.reporter import ReportExporter
+
+        exporter = ReportExporter(output_dir=str(config.reports_dir))
+        matches = [item for item in exporter.list_reports() if item.get("name") == filename]
+        if not matches:
+            raise HTTPException(status_code=404, detail="export not found")
+        target = Path(matches[0]["path"])
+        if not target.is_file():
             raise HTTPException(status_code=404, detail="export not found")
         media_types = {
             ".md": "text/markdown; charset=utf-8",
@@ -622,7 +627,7 @@ def create_app(
         return FileResponse(
             str(target),
             media_type=media_types.get(target.suffix.lower(), "application/octet-stream"),
-            filename=safe_name,
+            filename=filename,
         )
 
     return app
