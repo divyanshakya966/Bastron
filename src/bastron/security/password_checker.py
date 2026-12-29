@@ -152,3 +152,91 @@ class PasswordChecker:
         lines.append("   real passwords into untrusted tools.")
         lines.append("=" * 50)
         return "\n".join(lines)
+
+    def check_findings(self, password: str) -> dict:
+        """Return structured strength findings without echoing the password."""
+        if not password:
+            return {
+                "rating": "INVALID",
+                "score": 0,
+                "length": 0,
+                "entropy": 0.0,
+                "findings": [
+                    {
+                        "severity": "HIGH",
+                        "rule": "password-empty",
+                        "file": "(input)",
+                        "line": 0,
+                        "message": "No password provided.",
+                    }
+                ],
+            }
+
+        score = 0
+        issues: list[str] = []
+        length = len(password)
+        if length < 8:
+            issues.append(f"Too short ({length} chars). Minimum 8 required.")
+        else:
+            score += 1
+            if length >= 12:
+                score += 1
+            if length >= 16:
+                score += 1
+
+        has_lower = bool(re.search(r"[a-z]", password))
+        has_upper = bool(re.search(r"[A-Z]", password))
+        has_digit = bool(re.search(r"\d", password))
+        has_special = bool(re.search(r"[!@#$%^&*()_+\-=\[\]{}|;':\",./<>?]", password))
+        score += int(has_lower) + int(has_upper) + int(has_digit) + (2 if has_special else 0)
+        if not has_lower:
+            issues.append("Missing lowercase letters (a-z)")
+        if not has_upper:
+            issues.append("Missing uppercase letters (A-Z)")
+        if not has_digit:
+            issues.append("Missing digits (0-9)")
+        if not has_special:
+            issues.append("Missing special characters (!@#$...)")
+        if password.lower() in COMMON_PASSWORDS:
+            score = 0
+            issues.append("This is a commonly known password.")
+        if re.search(r"(.)\1{3,}", password):
+            score -= 1
+            issues.append("Contains 4+ repeated characters")
+        if re.search(r"(012|123|234|345|456|567|678|789|890|abc|bcd|cde|def)", password.lower()):
+            score -= 1
+            issues.append("Contains sequential pattern (e.g. 123, abc)")
+
+        charset = (
+            (26 if has_lower else 0) + (26 if has_upper else 0) + (10 if has_digit else 0) + (32 if has_special else 0)
+        )
+        entropy = length * math.log2(max(charset, 1))
+        score = max(0, score)
+        if score <= 2:
+            rating, severity = "VERY WEAK", "HIGH"
+        elif score <= 4:
+            rating, severity = "WEAK", "MEDIUM"
+        elif score <= 6:
+            rating, severity = "MODERATE", "LOW"
+        elif score <= 8:
+            rating, severity = "STRONG", "INFO"
+        else:
+            rating, severity = "VERY STRONG", "INFO"
+
+        findings = [
+            {
+                "severity": severity,
+                "rule": f"password-{index}",
+                "file": "(input)",
+                "line": 0,
+                "message": issue,
+            }
+            for index, issue in enumerate(issues, 1)
+        ]
+        return {
+            "rating": rating,
+            "score": score,
+            "length": length,
+            "entropy": round(entropy, 1),
+            "findings": findings,
+        }

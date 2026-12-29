@@ -69,6 +69,38 @@ class PcapParser:
 
         return self._build_report(packets, flows, http, dns, findings)
 
+    def analyze_findings(self, raw_output: str | None = None, file_path: str | None = None) -> dict:
+        """Return structured findings for a tshark/Wireshark text export."""
+        source = file_path or "(raw input)"
+        if file_path:
+            try:
+                with open(file_path, errors="replace") as handle:
+                    raw_output = handle.read()
+            except OSError as error:
+                return {"source": source, "findings": [], "error": f"Error reading capture export: {error}"}
+        if not raw_output or not raw_output.strip():
+            return {"source": source, "findings": [], "error": "No capture data provided."}
+
+        packets = self._parse_packets(raw_output)
+        if not packets:
+            return {"source": source, "findings": [], "error": "No packets recognised in the input."}
+        flows = self._build_flows(packets)
+        dns = self._extract_dns(packets)
+        findings = self._detect_findings(packets, flows, dns)
+        structured = []
+        for index, finding in enumerate(findings, 1):
+            structured.append(
+                {
+                    "severity": finding.get("severity", "UNKNOWN"),
+                    "rule": f"pcap-{index}",
+                    "file": source,
+                    "line": 0,
+                    "message": finding.get("title", "PCAP finding"),
+                    "detail": finding.get("detail", ""),
+                }
+            )
+        return {"source": source, "packets": len(packets), "flows": len(flows), "findings": structured, "error": None}
+
     def analyze_pcap(self, pcap_path: str) -> str:
         """Convert a binary PCAP with tshark and analyze the resulting text export."""
         path = os.path.abspath(os.path.expanduser(pcap_path))

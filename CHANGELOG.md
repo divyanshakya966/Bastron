@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.1] — 2026-12-29
+
+### Added
+- Structured findings (JSON and SARIF) for log analysis, nmap, PCAP, password checks and refactoring suggestions, with `--nmap` and `--check-password` one-shot flags
+- Configuration validation through `check`, `validate_config()`/`validate_config_file()` helpers, and canonical per-user config at `~/.config/bastron/config.json`
+- `init` writes a default owner-only config (`0600` in a `0700` directory) and migrates legacy `~/.config/bastron/config.local.json`
+- Managed local dashboard lifecycle (`up`, `status`, `down`) with PID verification, readiness probing, stale-state cleanup and logs under the data directory
+- Web workbench tabs for code review, refactoring, SAST, dependency audits, PCAP/nmap analysis, password strength, CVE lookup and agent chat
+- Report export listing and authenticated download endpoints that return safe filenames/URLs instead of server paths
+
+### Changed
+- Interactive CLI is quiet by default: log records go only to configured log files; console diagnostics appear in verbose or one-shot modes
+- Ollama reachability checks are deferred in interactive sessions until the first chat request, while one-shot modes keep startup warnings
+- `check` validates configuration syntax and effective settings; `audit` runs dependency and SAST scans
+- `clean` clears HTTP caches by default, leaves vector memory untouched, and requires confirmation for `clean --all`
+- `serve` respects configured host/port and reports the reachable URL
+- Dashboard redesigned as a restrained operator console with responsive navigation, explicit loading/error/empty states, accessible controls and token-based auth UX
+- Version metadata, docs, compose, packaging and HTTP client User-Agent synchronised to 1.0.1
+- Container base image refreshed to the current `python:3.15-slim-bookworm` digest with the Debian shadow security update
+
+### Fixed
+- Duplicate `request_error` log event key in dashboard request logging
+- Missing-file handling for one-shot file actions and explicit handling of `--cve-recent`
+- Machine-output flag validation for conflicting or unsupported combinations
+- Startup log lines appearing above the interactive banner
+
+---
+
 ## [1.0.0] — 2026-12-07
 
 ### Added

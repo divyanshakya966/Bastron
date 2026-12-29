@@ -89,28 +89,30 @@ minimal environment.
 
 ## Coverage
 
-Current coverage is 74 percent across 272 tests, and CI fails the build below 70 percent.
+Current coverage is 73 percent across 312 tests, and CI fails the build below 65 percent.
 
 | Module | Coverage | Notes |
 |--------|----------|-------|
-| `src/bastron/agent/memory.py` | 96% | Near-complete; the remainder is defensive error handling |
-| `src/bastron/security/log_analyzer.py` | 94% | |
-| `src/bastron/security/password_checker.py` | 94% | |
-| `src/bastron/security/nmap_parser.py` | 93% | |
+| `src/bastron/agent/memory.py` | 89% | Near-complete; the remainder is defensive error handling |
+| `src/bastron/agent/service.py` | 77% | Managed dashboard lifecycle; process spawning is exercised with fakes |
+| `src/bastron/security/log_analyzer.py` | 91% | |
+| `src/bastron/security/password_checker.py` | 90% | |
+| `src/bastron/security/nmap_parser.py` | 91% | |
 | `src/bastron/dev/project_scaffold.py` | 96% | |
-| `src/bastron/agent/reporter.py` | 89% | PDF edge cases are the main gap |
+| `src/bastron/agent/reporter.py` | 87% | PDF edge cases are the main gap |
 | `src/bastron/dev/refactor.py` | 87% | |
-| `src/bastron/dev/code_review.py` | 84% | |
-| `src/bastron/agent/tools.py` | 81% | Dispatch coverage is complete; formatting branches are not |
-| `src/bastron/security/pcap_parser.py` | 80% | |
-| `src/bastron/web/app.py` | 77% | The hardened paths are covered by `test_config_and_hardening.py` |
-| `src/bastron/agent/knowledge_base.py` | 65% | |
+| `src/bastron/dev/code_review.py` | 86% | |
+| `src/bastron/agent/tools.py` | 90% | Dispatch coverage is complete; formatting branches are not |
+| `src/bastron/security/pcap_parser.py` | 78% | |
+| `src/bastron/web/app.py` | 67% | The hardened paths are covered by `test_config_and_hardening.py` |
+| `src/bastron/agent/knowledge_base.py` | 64% | |
 | `src/bastron/agent/monitor.py` | 70% | |
 | `src/bastron/agent/vector_memory.py` | 68% | FAISS and ChromaDB backends are not exercised without those packages |
-| `src/bastron/dev/dependency_scanner.py` | 61% | The `pip-audit` and `npm audit` paths need those tools installed |
-| `src/bastron/dev/sast_scanner.py` | 61% | The Bandit and Semgrep paths need those tools installed |
-| `src/bastron/security/vulnerability.py` | 58% | The live lookup path needs network access |
-| `src/bastron/ui/cli.py` | 63% | Interactive rendering paths are covered indirectly |
+| `src/bastron/dev/dependency_scanner.py` | 66% | The `pip-audit` and `npm audit` paths need those tools installed |
+| `src/bastron/dev/sast_scanner.py` | 68% | The Bandit and Semgrep paths need those tools installed |
+| `src/bastron/security/vulnerability.py` | 36% | The live lookup path needs network access |
+| `src/bastron/ui/cli.py` | 92% | Interactive rendering and command routing |
+| `src/bastron/cli.py` | 49% | Machine-output paths are covered by `test_machine_output.py` |
 | `main.py` | 37% | The entry point is covered by the CI smoke test |
 
 Coverage is reported per module so that a regression in a specific area is

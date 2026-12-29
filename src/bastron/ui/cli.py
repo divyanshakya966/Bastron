@@ -3,7 +3,9 @@ Bastron interactive command-line interface.
 """
 
 import os
+import shutil
 import sys
+from pathlib import Path
 
 try:
     import readline  # noqa: F401
@@ -71,60 +73,108 @@ BUILTIN_COMMANDS = (
     "serve",
     "exit",
     "quit",
+    "q",
+)
+
+COMMAND_USAGE = {
+    "analyze": "analyze <file>",
+    "nmap": "nmap <file_or_paste_output>",
+    "pcap": "pcap <file_or_paste_export>",
+    "vuln": "vuln <name-or-cve>",
+    "cve": "cve <CVE-ID> [--live] [--llm]",
+    "cve-search": "cve-search <keyword>",
+    "monitor": "monitor <file> [interval-seconds]",
+    "review": "review <file>",
+    "refactor": "refactor <file>",
+    "tests": "tests <file>",
+    "ask": "ask <question>",
+    "remember": "remember <text>",
+    "recall": "recall <query>",
+    "read": "read <file>",
+    "run": "run <command>",
+    "model": "model <name>",
+}
+
+REQUIRED_ARGS = frozenset(
+    {
+        "analyze",
+        "nmap",
+        "pcap",
+        "vuln",
+        "cve",
+        "cve-search",
+        "monitor",
+        "review",
+        "refactor",
+        "tests",
+        "ask",
+        "remember",
+        "recall",
+        "read",
+        "run",
+        "model",
+    }
 )
 
 
 HELP_TEXT = """
-╔═══════════════════════════════════════════════════════╗
-║                   BASTRON — COMMANDS                 ║
-╠═══════════════════════════════════════════════════════╣
-║ Core Lifecycle                                       ║
-║   init         Create default config or workspace    ║
-║   up           Spin up or apply the stack            ║
-║   status       Show running state, versions, health  ║
-║   down         Tear down resources                   ║
-║   clean        Reset resources and cache             ║
-╠═══════════════════════════════════════════════════════╣
-║ Diagnostics & Maintenance                            ║
-║   doctor       Check deps, permissions, environment  ║
-║   audit        Verify security posture               ║
-║   check        Verify config syntax                  ║
-║   update       Self-update or pull latest templates  ║
-╠═══════════════════════════════════════════════════════╣
-║ Security Commands                                    ║
-║   analyze <file>      Analyze a log file             ║
-║   nmap <file|paste>   Parse nmap scan output         ║
-║   pcap <file|paste>   Analyze a tshark text export   ║
-║   vuln <name/cve>     Explain a vulnerability        ║
-║   cve <CVE-ID> [--live] [--llm]  Explain a CVE       ║
-║   cve-search <kw>     Search vulnerabilities         ║
-║   cve-recent [days]   Show recent CVEs (default 7)   ║
-║   passcheck <pass>    Check password strength        ║
-║   monitor <file>      Watch a log file for threats   ║
-╠═══════════════════════════════════════════════════════╣
-║ Development Commands                                 ║
-║   review <file>       Review code for issues         ║
-║   refactor <file>     Suggest refactoring steps      ║
-║   generate <lang>     Generate code template         ║
-║   tests <file>        Generate unit tests            ║
-║   scaffold <name>     Create project structure       ║
-║   deps [dir]          Audit dependencies             ║
-║   sast <dir>          Run Bandit/Semgrep analysis    ║
-╠═══════════════════════════════════════════════════════╣
-║ Knowledge & Reports                                  ║
-║   index [dir]         Index a project for search     ║
-║   ask <question>      Ask the indexed project        ║
-║   remember <text>     Store a note in vector memory  ║
-║   recall <query>      Search vector memory           ║
-║   export <file>       Export a report md/html/pdf    ║
-╠═══════════════════════════════════════════════════════╣
-║ System Commands                                      ║
-║   read <file>         Read a file                    ║
-║   run <command>       Run whitelisted command        ║
-║   serve               Start the web dashboard        ║
-╚═══════════════════════════════════════════════════════╝
+BASTRON COMMANDS
+================
+Lifecycle
+  init [--force]        Create the user configuration file
+  up                    Start and verify the local dashboard
+  status                Show version, services, dashboard and memory state
+  down                  Stop the managed dashboard process
+  clean [--all]         Clear caches (--all also clears vector memory)
+  serve                 Run the dashboard in the foreground
 
-Or just chat naturally — the AI will route your request!
+Diagnostics
+  doctor                Check dependencies, configuration and permissions
+  audit [path]          Run dependency and static-analysis security audits
+  check [file]          Validate configuration file syntax and settings
+  update                Check whether a newer release is available
+
+Security
+  analyze <file>        Analyze a log file
+  nmap <file|paste>     Parse nmap scan output
+  pcap <file|paste>     Analyze a tshark text export
+  vuln <name/cve>       Explain a vulnerability
+  cve <CVE-ID> [--live] [--llm]  Explain a CVE
+  cve-search <keyword>  Search vulnerability feeds
+  cve-recent [days]     Show recent vulnerabilities (default 7)
+  passcheck [password]  Check password strength (prompts securely by default)
+  monitor <file> [sec]  Watch a log file for new threats
+
+Development
+  review <file>         Review code for security issues
+  refactor <file>       Suggest refactoring steps
+  generate [lang] [desc] Generate a code template
+  tests <file>          Generate unit tests
+  scaffold [name] [type] Create a project structure
+  deps [dir]            Audit dependencies for known vulnerabilities
+  sast [dir] [engine]   Run Bandit/Semgrep static analysis
+
+Knowledge & Reports
+  index [dir]           Index a project for search
+  ask <question>        Ask the indexed project
+  remember <text>       Store a note in vector memory
+  recall <query>        Search vector memory
+  export [file|latest]  Export a report to md, html or pdf
+  reports               List stored reports
+  memory                Show memory statistics
+
+System
+  read <file>           Read a file
+  run <command>         Run a whitelisted command (approval may be required)
+  tools                 List available tools
+  models                Show model routing and installed models
+  model <name>          Switch model for this session
+  reset                 Clear conversation context
+  clear                 Clear the screen
+  help                  Show this help
+  exit / quit           Exit Bastron
+
+Or just chat naturally — the AI will route your request.
 """
 
 
@@ -148,13 +198,14 @@ class CLI:
             self.console.print(BANNER, style="bold cyan")
             self.console.print(
                 Panel(
-                    f"Model: [bold]{self.brain.model}[/bold] | Memory: {'✅ ON' if self.brain.memory else '❌ OFF'}",
+                    f"Model: [bold]{self.brain.model}[/bold] | "
+                    f"Memory: {'✅ ON' if getattr(self.brain, 'memory', None) else '❌ OFF'}",
                     style="dim",
                 )
             )
         else:
             print(BANNER)
-            print(f"  Model: {self.brain.model} | Memory: {'ON' if self.brain.memory else 'OFF'}\n")
+            print(f"  Model: {self.brain.model} | Memory: {'ON' if getattr(self.brain, 'memory', None) else 'OFF'}\n")
 
     def _confirm_action(self, command: str) -> bool:
         """Ask the user to approve a sensitive action."""
@@ -190,6 +241,11 @@ class CLI:
         if state < len(matches):
             return matches[state]
         return None
+
+    def _config(self):
+        from bastron.agent.config import get_config
+
+        return getattr(self.brain, "config", None) or get_config()
 
     def _show_models(self):
         """Display the model routing and the models installed locally."""
@@ -228,7 +284,9 @@ class CLI:
             self._print("Usage: model <name>", "yellow")
             return
         self.brain.model = name
-        self.brain.models["default"] = name
+        models = getattr(self.brain, "models", None)
+        if isinstance(models, dict):
+            models["default"] = name
         self._print(f"Default model set to {name}", "green")
 
     def _read_file(self, path: str) -> str:
@@ -238,18 +296,12 @@ class CLI:
 
     @staticmethod
     def _read_password(argument: str):
-        """Read a password without putting it in the process list.
-
-        A password typed as an argument is visible to every other process on
-        the machine through `ps` and is kept in the shell history. The
-        argument form is deprecated and will be removed in a future version.
-        Use the interactive form instead.
-        """
+        """Read a password without putting it in the process list."""
         if argument:
             import warnings
 
             warnings.warn(
-                "Passing password as argument is deprecated and insecure. " "Use interactive input instead.",
+                "Passing password as argument is deprecated and insecure. Use interactive input instead.",
                 DeprecationWarning,
                 stacklevel=2,
             )
@@ -267,11 +319,15 @@ class CLI:
         """Handle built-in commands. Returns True if handled."""
         parts = user_input.strip().split(None, 1)
         cmd = parts[0].lower()
-        arg = parts[1] if len(parts) > 1 else ""
+        arg = parts[1].strip() if len(parts) > 1 else ""
 
         if cmd in ("exit", "quit", "q"):
             self._print("\nGoodbye!", "bold green")
             self.running = False
+            return True
+
+        if cmd in REQUIRED_ARGS and not arg and cmd != "passcheck":
+            self._print(f"Usage: {COMMAND_USAGE.get(cmd, cmd + ' <argument>')}", "yellow")
             return True
 
         if cmd == "help":
@@ -301,16 +357,16 @@ class CLI:
             return True
 
         if cmd == "memory":
-            if self.brain.memory:
+            if getattr(self.brain, "memory", None):
                 stats = self.brain.memory.stats()
                 print(
-                    f"Memory Stats:\n"
-                    f"  Messages: {stats['messages']}\n"
-                    f"  Reports: {stats['reports']}\n"
-                    f"  Notes: {stats['notes']}\n"
-                    f"  Actions: {stats['actions']}\n"
+                    f"Memory stats:\n"
+                    f"  Messages:  {stats['messages']}\n"
+                    f"  Reports:   {stats['reports']}\n"
+                    f"  Notes:     {stats['notes']}\n"
+                    f"  Actions:   {stats['actions']}\n"
                     f"  Summaries: {stats['summaries']}\n"
-                    f"  DB: {stats['db_path']}"
+                    f"  DB:        {stats['db_path']}"
                 )
             else:
                 self._print("⚠ Memory is disabled.", "yellow")
@@ -338,7 +394,7 @@ class CLI:
             return True
 
         if cmd == "clean":
-            self._cmd_clean()
+            self._cmd_clean(arg)
             return True
 
         # Diagnostics & Maintenance
@@ -346,8 +402,12 @@ class CLI:
             self._cmd_doctor()
             return True
 
-        if cmd in ("audit", "check"):
+        if cmd == "audit":
             self._cmd_audit(arg)
+            return True
+
+        if cmd == "check":
+            self._cmd_check(arg)
             return True
 
         if cmd == "update":
@@ -355,15 +415,15 @@ class CLI:
             return True
 
         # Security Commands
-        if cmd == "analyze" and arg:
+        if cmd == "analyze":
             print(self.brain.run_tool("log_analyzer", file_path=arg))
             return True
 
-        if cmd == "vuln" and arg:
+        if cmd == "vuln":
             print(self.brain.run_tool("vulnerability_explainer", cve_or_name=arg))
             return True
 
-        if cmd == "cve" and arg:
+        if cmd == "cve":
             pieces = arg.split()
             cve = pieces[0]
             live = any(flag in ("--live", "-l") for flag in pieces[1:])
@@ -371,7 +431,7 @@ class CLI:
             print(self.brain.run_tool("vulnerability_explainer", cve_or_name=cve, live=live, use_llm=use_llm))
             return True
 
-        if cmd == "cve-search" and arg:
+        if cmd == "cve-search":
             vuln_tool = self.brain.tools.tools["vulnerability_explainer"]
             results = vuln_tool.search_by_keyword(arg)
             if results:
@@ -391,6 +451,9 @@ class CLI:
             return True
 
         if cmd == "cve-recent":
+            if arg and not arg.isdigit():
+                self._print("Usage: cve-recent [days]", "yellow")
+                return True
             days = int(arg) if arg.isdigit() else 7
             vuln_tool = self.brain.tools.tools["vulnerability_explainer"]
             recent = vuln_tool.get_recent_vulnerabilities(days=days)
@@ -417,7 +480,7 @@ class CLI:
             print(self.brain.run_tool("password_checker", password=password))
             return True
 
-        if cmd == "review" and arg:
+        if cmd == "review":
             try:
                 code = self._read_file(arg)
                 print(self.brain.run_tool("code_reviewer", code=code, filename=arg))
@@ -425,7 +488,7 @@ class CLI:
                 self._print(f"❌ File not found: {arg}", "red")
             return True
 
-        if cmd == "refactor" and arg:
+        if cmd == "refactor":
             try:
                 code = self._read_file(arg)
                 print(self.brain.run_tool("refactor_advisor", code=code, filename=arg))
@@ -433,11 +496,11 @@ class CLI:
                 self._print(f"❌ File not found: {arg}", "red")
             return True
 
-        if cmd == "read" and arg:
+        if cmd == "read":
             print(self.brain.run_tool("file_reader", file_path=arg))
             return True
 
-        if cmd == "run" and arg:
+        if cmd == "run":
             print(self.brain.run_tool("command_runner", command=arg))
             return True
 
@@ -459,7 +522,7 @@ class CLI:
             print(self.brain.run_tool("code_generator", language=lang, description=desc))
             return True
 
-        if cmd == "tests" and arg:
+        if cmd == "tests":
             try:
                 code = self._read_file(arg)
                 print(self.brain.run_tool("test_generator", code=code, filename=arg))
@@ -502,17 +565,17 @@ class CLI:
             print(self.brain.run_tool("knowledge_index", directory=target))
             return True
 
-        if cmd == "ask" and arg:
+        if cmd == "ask":
             print(self.brain.tools.tools["knowledge_base"].ask(arg))
             return True
 
-        if cmd == "remember" and arg:
+        if cmd == "remember":
             doc_id = self.brain.tools.tools["vector_memory"].add(arg, {"source": "note"})
             self.brain.tools.tools["vector_memory"].save()
             self._print(f"✅ Stored in vector memory (id {doc_id}).", "green")
             return True
 
-        if cmd == "recall" and arg:
+        if cmd == "recall":
             print(self.brain.run_tool("vector_search", query=arg, k=5))
             return True
 
@@ -520,7 +583,7 @@ class CLI:
             self._export_report(arg)
             return True
 
-        if cmd == "monitor" and arg:
+        if cmd == "monitor":
             self._monitor(arg)
             return True
 
@@ -532,122 +595,178 @@ class CLI:
 
     # Core Lifecycle Command Implementations
     def _cmd_init(self, arg: str):
-        """Create default config or workspace."""
-        from bastron.agent.config import CONFIG_FILE_NAME
+        """Create the canonical per-user configuration file."""
+        from bastron.agent import config as config_module
 
-        config_path = os.path.expanduser(f"~/.config/bastron/{CONFIG_FILE_NAME}")
-        os.makedirs(os.path.dirname(config_path), exist_ok=True)
-        if not os.path.exists(config_path):
-            with open(config_path, "w") as f:
-                f.write(
-                    '{\n  "model": "llama3",\n  "models": {\n'
-                    '    "default": "llama3",\n'
-                    '    "code": "qwen2.5-coder:7b",\n'
-                    '    "security": "qwen3:4b",\n'
-                    '    "fast": "qwen3:1.7b",\n'
-                    '    "summarize": "qwen3:1.7b",\n'
-                    '    "vision": "qwen2.5-vl:7b"\n  }\n}\n'
-                )
-            self._print(f"✅ Created default config at {config_path}", "green")
-        else:
-            self._print(f"Config already exists at {config_path}", "yellow")
+        force = "--force" in arg.split() or "-f" in arg.split()
+        explicit = [piece for piece in arg.split() if not piece.startswith("-")]
+        target = Path(explicit[0]).expanduser() if explicit else config_module.GLOBAL_CONFIG_PATH
+        target = target.expanduser()
+
+        legacy = getattr(config_module, "LEGACY_GLOBAL_CONFIG_PATH", None)
+        if legacy and legacy.exists() and not target.exists() and legacy != target:
+            target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            try:
+                if target == config_module.GLOBAL_CONFIG_PATH.expanduser():
+                    os.chmod(target.parent, 0o700)
+                shutil.copyfile(legacy, target)
+                os.chmod(target, 0o600)
+                os.chmod(legacy, 0o600)
+            except OSError as error:
+                self._print(f"❌ Could not migrate legacy config: {error}", "red")
+                return
+            self._print(f"✅ Migrated legacy config to {target}", "green")
+            return
+
+        if target.exists() and not force:
+            self._print(f"Config already exists at {target} (use 'init --force' to replace it)", "yellow")
+            return
+
+        try:
+            written = config_module.write_default_config(target, force=force)
+        except OSError as error:
+            self._print(f"❌ Could not write config: {error}", "red")
+            return
+        self._print(f"✅ Created default config at {written}", "green")
+        self._print("   Config directory is private (0700) and the file is owner-only (0600).", "dim")
 
     def _cmd_up(self, arg: str):
-        """Spin up or apply the stack."""
+        """Start the managed local dashboard and report service health."""
+        from bastron.agent.service import start_dashboard
+
+        config = self._config()
         self._print("Starting Bastron services...", "bold cyan")
-        # Check Ollama
+        try:
+            result = start_dashboard(config)
+        except RuntimeError as error:
+            self._print(f"❌ Dashboard failed to start: {error}", "red")
+        else:
+            url = result.get("url") or f"http://{config.host}:{config.port}"
+            if result.get("already_running"):
+                self._print(f"✅ Dashboard already running at {url} (pid {result.get('pid')})")
+            else:
+                self._print(f"✅ Dashboard ready at {url} (pid {result.get('pid')})")
+            self._print(f"   Log file: {result.get('log_file')}", "dim")
+
+        ollama_host = getattr(self.brain, "ollama_host", config.ollama_host)
         try:
             import requests
 
-            config = self.brain.config
-            resp = requests.get(f"{config.ollama_host}/api/tags", timeout=5)
+            resp = requests.get(f"{ollama_host}/api/tags", timeout=3)
             if resp.status_code == 200:
                 models = [m["name"] for m in resp.json().get("models", [])]
-                self._print(f"✅ Ollama running at {config.ollama_host}")
+                self._print(f"✅ Ollama reachable at {ollama_host}")
                 self._print(f"   Available models: {', '.join(models) if models else 'none'}")
             else:
-                self._print("⚠️  Ollama not responding", "yellow")
+                self._print("⚠ Ollama is not responding", "yellow")
         except Exception:
-            self._print("⚠️  Ollama not reachable. Start with: ollama serve", "yellow")
-        # Check memory
-        if self.brain.memory:
+            self._print("⚠ Ollama not reachable. Start with: ollama serve", "yellow")
+
+        if getattr(self.brain, "memory", None):
             stats = self.brain.memory.stats()
             self._print(f"✅ Memory database: {stats['db_path']}")
         else:
-            self._print("⚠️  Memory disabled", "yellow")
-        self._print("Bastron is ready!", "bold green")
+            self._print("⚠ Memory disabled", "yellow")
 
     def _cmd_status(self):
         """Show running state, versions, and health."""
         from bastron import __version__
+        from bastron.agent.service import dashboard_status
 
+        config = self._config()
         self._print(f"Bastron v{__version__}", "bold cyan")
         self._print(f"Model: {self.brain.model}")
-        self._print(f"Ollama: {self.brain.ollama_host}")
-        if self.brain.memory:
+        self._print(f"Ollama: {getattr(self.brain, 'ollama_host', config.ollama_host)}")
+        if config.config_file:
+            self._print(f"Config: {config.config_file}")
+        else:
+            self._print("Config: defaults and environment")
+
+        dashboard = dashboard_status(config)
+        if dashboard.get("running"):
+            state = "ready" if dashboard.get("ready") else "starting"
+            self._print(f"Dashboard: ✅ running ({state}) at {dashboard.get('url')} " f"(pid {dashboard.get('pid')})")
+        else:
+            self._print(f"Dashboard: stopped ({dashboard.get('reason', 'not_started')})")
+
+        if getattr(self.brain, "memory", None):
             stats = self.brain.memory.stats()
             self._print(f"Memory: ✅ ({stats['messages']} messages, {stats['reports']} reports)")
         else:
             self._print("Memory: ❌ disabled")
-        # Check Ollama health
+
         try:
             import requests
 
-            resp = requests.get(f"{self.brain.ollama_host}/api/tags", timeout=5)
+            resp = requests.get(f"{getattr(self.brain, 'ollama_host', config.ollama_host)}/api/tags", timeout=3)
             if resp.status_code == 200:
-                self._print("Ollama: ✅ healthy")
+                self._print("Ollama health: ✅ healthy")
             else:
-                self._print("Ollama: ⚠️  unhealthy")
+                self._print("Ollama health: ⚠️  unhealthy", "yellow")
         except Exception:
-            self._print("Ollama: ❌ unreachable")
+            self._print("Ollama health: ❌ unreachable", "yellow")
 
     def _cmd_down(self):
-        """Tear down resources."""
-        self._print("Shutting down...", "bold cyan")
-        if self.brain.memory:
-            self.brain.memory.close()
-            self._print("✅ Memory database closed")
-        self._print("Bastron stopped.", "bold green")
+        """Stop the managed dashboard without closing the active session."""
+        from bastron.agent.service import stop_dashboard
 
-    def _cmd_clean(self):
-        """Reset resources and cache."""
-        self._print("Cleaning up...", "bold cyan")
-        # Clear vector memory cache
-        vm = self.brain.tools.tools.get("vector_memory")
-        if vm:
-            vm.clear()
-            self._print("✅ Vector memory cleared")
-        # Clear HTTP cache
+        config = self._config()
+        result = stop_dashboard(config)
+        if result.get("stopped"):
+            self._print(f"✅ Dashboard stopped (pid {result.get('pid')})", "green")
+        elif result.get("was_running"):
+            self._print(f"❌ Could not stop dashboard pid {result.get('pid')}", "red")
+        elif result.get("reason") == "stale_state_removed":
+            self._print("✅ Removed stale dashboard state; no process was running", "green")
+        else:
+            self._print("Dashboard is not running.", "yellow")
+        self._print("Interactive session and memory remain active.", "dim")
+
+    def _cmd_clean(self, arg: str):
+        """Clear caches; only clear vector data with explicit --all."""
+        self._print("Cleaning caches...", "bold cyan")
         from bastron.agent.http_client import get_http_client
 
         http_client = get_http_client()
         http_client.clear_cache()
         self._print("✅ HTTP cache cleared")
+
+        if "--all" in arg.split():
+            if not self._confirm_action("clear all vector memory documents"):
+                self._print("Aborted; vector memory was not changed.", "yellow")
+                return
+            vector_memory = self.brain.tools.tools.get("vector_memory")
+            if vector_memory is not None:
+                vector_memory.clear()
+                if hasattr(vector_memory, "save"):
+                    vector_memory.save()
+                self._print("✅ Vector memory cleared")
+        else:
+            self._print("ℹ Vector memory and conversation history were left untouched (use 'clean --all').", "dim")
         self._print("Cleanup complete.", "bold green")
 
     # Diagnostics & Maintenance Command Implementations
     def _cmd_doctor(self):
         """Check dependencies, permissions, and environment compatibility."""
-        self._print("Running diagnostics...", "bold cyan")
-        issues = []
-        warnings = []
+        from bastron.agent.config import validate_config
 
-        # Check Python version
+        self._print("Running diagnostics...", "bold cyan")
+        warnings: list[str] = []
+        config = self._config()
+
         self._print(f"✅ Python {sys.version_info.major}.{sys.version_info.minor}")
 
-        # Check Ollama
         try:
             import requests
 
-            resp = requests.get(f"{self.brain.ollama_host}/api/tags", timeout=5)
+            resp = requests.get(f"{self.brain.ollama_host}/api/tags", timeout=3)
             if resp.status_code == 200:
                 self._print(f"✅ Ollama reachable at {self.brain.ollama_host}")
             else:
-                warnings.append(f"Ollama returned {resp.status_code}")
+                warnings.append(f"Ollama returned {resp.status_code} at {self.brain.ollama_host}")
         except Exception:
-            warnings.append(f"Ollama not reachable at {self.brain.ollama_host}")
+            warnings.append(f"Ollama not reachable at {getattr(self.brain, 'ollama_host', config.ollama_host)}")
 
-        # Check optional dependencies
         optional = [
             ("bandit", "SAST scanning"),
             ("semgrep", "SAST scanning"),
@@ -664,44 +783,92 @@ class CLI:
             except ImportError:
                 warnings.append(f"{mod} not installed ({desc})")
 
-        # Check config
-        config_file = getattr(getattr(self.brain, "config", None), "config_file", None)
+        config_file = getattr(config, "config_file", None)
         if config_file and config_file.exists():
             self._print(f"✅ Config file: {config_file}")
         else:
-            warnings.append("No config file found (run 'bastron init')")
+            warnings.append("No config file found (run 'bastron init' or 'init')")
 
-        if issues:
-            self._print("\nIssues found:", "red")
-            for issue in issues:
-                self._print(f"  ❌ {issue}", "red")
+        for problem in validate_config(config):
+            warnings.append(problem)
+
         if warnings:
             self._print("\nWarnings:", "yellow")
-            for warn in warnings:
-                self._print(f"  ⚠️  {warn}", "yellow")
-        if not issues and not warnings:
+            for warning in warnings:
+                self._print(f"  ⚠️  {warning}", "yellow")
+        else:
             self._print("\nAll checks passed! ✅", "bold green")
+
+    def _cmd_check(self, arg: str):
+        """Validate configuration file syntax and effective settings."""
+        from bastron.agent.config import find_config_file, validate_config, validate_config_file
+
+        self._print("Checking configuration...", "bold cyan")
+        explicit_path = None
+        if arg:
+            candidate = os.path.expanduser(arg.split()[0])
+            explicit_path = os.path.abspath(candidate)
+            path = validate_config_file(Path(explicit_path))
+            if explicit_path and not os.path.isfile(explicit_path):
+                path = [f"{explicit_path}: file not found"]
+        else:
+            resolved = find_config_file()
+            path = validate_config_file(resolved) if resolved else []
+            if resolved:
+                self._print(f"Config file: {resolved}")
+            else:
+                self._print("Config file: none (using defaults and environment)")
+
+        problems = list(path)
+        if not explicit_path:
+            try:
+                problems.extend(validate_config(self._config()))
+            except Exception as error:  # pragma: no cover - defensive
+                problems.append(str(error))
+
+        if problems:
+            self._print(f"❌ Configuration has {len(problems)} problem(s):", "red")
+            for problem in problems:
+                self._print(f"   • {problem}", "red")
+            return
+        self._print("✅ Configuration is valid.", "green")
 
     def _cmd_audit(self, arg: str):
         """Verify security posture or config syntax."""
         target = arg or "."
         self._print(f"Running security audit on {target}...", "bold cyan")
-        # Run dependency scan
         print(self.brain.run_tool("dependency_scanner", path=target))
-        # Run SAST scan
         print(self.brain.run_tool("sast_scanner", path=target, engine="auto"))
 
     def _cmd_update(self):
-        """Self-update or pull latest templates/rules."""
+        """Check PyPI for a newer release without silently modifying the installation."""
+        from bastron import __version__
+
         self._print("Checking for updates...", "bold cyan")
-        self._print("Use your package manager to update:", "dim")
-        self._print("  pip install --upgrade bastron")
-        self._print("  or")
-        self._print("  git pull && pip install -e .")
+        latest = None
+        try:
+            import requests
+
+            response = requests.get("https://pypi.org/pypi/bastron/json", timeout=5)
+            if response.status_code == 200:
+                latest = response.json().get("info", {}).get("version")
+        except Exception:
+            latest = None
+
+        if latest is None:
+            self._print("⚠ Could not check PyPI (offline or package not published).", "yellow")
+            self._print("Update manually with: pip install --upgrade bastron", "dim")
+            return
+
+        if latest == __version__:
+            self._print(f"✅ Bastron {__version__} is up to date.")
+        else:
+            self._print(f"Latest release: {latest} (installed: {__version__})", "bold yellow")
+            self._print("Update with: pip install --upgrade 'bastron[web]'")
 
     def _show_reports(self):
         """List the reports stored in the agent memory."""
-        if not self.brain.memory:
+        if not getattr(self.brain, "memory", None):
             self._print("⚠ Memory is disabled.", "yellow")
             return
         reports = self.brain.memory.get_reports()
@@ -710,16 +877,22 @@ class CLI:
             return
         print(f"Stored reports ({len(reports)}):")
         for report in reports[:20]:
-            print(f"  • [{report['type']}] {report['title']} — {report['timestamp']}")
+            report_id = report.get("id", "?")
+            print(
+                f"  • #{report_id} [{report.get('type', 'report')}] "
+                f"{report.get('title', '')} — {report.get('timestamp', '')}"
+            )
 
     def _export_report(self, arg: str):
         """Export a report to Markdown, HTML or PDF."""
         pieces = arg.split() if arg else []
         formats = ["md", "html", "pdf"]
         source = pieces[0] if pieces else "latest"
+        if len(pieces) > 1:
+            formats = [item.strip().lower() for item in pieces[1].split(",") if item.strip()]
 
         if source in ("latest", ""):
-            if not self.brain.memory:
+            if not getattr(self.brain, "memory", None):
                 self._print("❌ Memory is disabled — cannot export the latest report.", "red")
                 return
             reports = self.brain.memory.get_reports()
@@ -751,8 +924,14 @@ class CLI:
         """Watch a log file for new threats."""
         pieces = arg.split()
         path = pieces[0]
-        interval = int(pieces[1]) if len(pieces) > 1 else 5
-
+        try:
+            interval = int(pieces[1]) if len(pieces) > 1 else 5
+        except ValueError:
+            self._print("Usage: monitor <file> [interval-seconds]", "yellow")
+            return
+        if interval < 1:
+            self._print("Interval must be at least 1 second.", "yellow")
+            return
         monitor = self.brain.tools.tools["log_monitor"]
         monitor.watch([path], interval=interval)
 
@@ -761,8 +940,12 @@ class CLI:
         try:
             from bastron.web.app import serve
 
-            self._print("Starting dashboard on http://127.0.0.1:8000 — press Ctrl+C to stop.", "bold cyan")
-            serve(brain=self.brain)
+            config = self._config()
+            host = config.host
+            port = config.port
+            url_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+            self._print(f"Starting dashboard on http://{url_host}:{port} — press Ctrl+C to stop.", "bold cyan")
+            serve(brain=self.brain, host=host, port=port, config=config)
         except RuntimeError as e:
             self._print(str(e), "red")
         except KeyboardInterrupt:
@@ -785,16 +968,21 @@ class CLI:
             if not user_input:
                 continue
 
-            if self._handle_builtin(user_input):
-                continue
+            try:
+                if self._handle_builtin(user_input):
+                    continue
 
-            print()
-            if HAS_RICH:
-                with self.console.status("[bold cyan]Thinking...[/bold cyan]"):
+                print()
+                if HAS_RICH:
+                    with self.console.status("[bold cyan]Thinking...[/bold cyan]"):
+                        response = self.brain.chat(user_input)
+                else:
+                    print("Thinking...")
                     response = self.brain.chat(user_input)
-            else:
-                print("Thinking...")
-                response = self.brain.chat(user_input)
 
-            print(f"\nAgent: {response}\n")
-            print("-" * 60)
+                print(f"\nAgent: {response}\n")
+                print("-" * 60)
+            except KeyboardInterrupt:
+                self._print("\nInterrupted.", "yellow")
+            except Exception as error:
+                self._print(f"❌ {error}", "red")

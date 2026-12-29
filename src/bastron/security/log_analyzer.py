@@ -84,6 +84,43 @@ class LogAnalyzer:
         ip_stats = self._extract_ips(lines)
         return self._build_report("(raw input)", lines, findings, ip_stats)
 
+    def scan_findings(self, file_path: str = "", log_text: str = "") -> dict:
+        """Return structured threat findings for a log file or raw text."""
+        if log_text and not file_path:
+            lines = log_text.splitlines(keepends=True)
+            source = "(raw input)"
+        else:
+            path = os.path.abspath(os.path.expanduser(file_path))
+            if not os.path.exists(path):
+                return {"source": path, "findings": [], "ips": {}, "error": f"Log file not found: {path}"}
+            try:
+                with open(path, errors="replace") as handle:
+                    lines = handle.readlines()
+            except OSError as error:
+                return {"source": path, "findings": [], "ips": {}, "error": f"Error reading log: {error}"}
+            source = path
+
+        threats = self._scan_threats(lines)
+        findings: list[dict] = []
+        for threat, matches in threats.items():
+            severity = SEVERITY_MAP.get(threat, "MEDIUM")
+            rule = threat.lower().replace(" ", "-").replace("(", "").replace(")", "")
+            for lineno, line in matches:
+                findings.append(
+                    {
+                        "severity": severity,
+                        "rule": rule,
+                        "file": source,
+                        "line": lineno,
+                        "message": f"{threat}: {line[:200]}",
+                        "category": "log",
+                    }
+                )
+        severity_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+        findings.sort(key=lambda item: (severity_rank.get(item["severity"], 4), item["line"]))
+        ips = dict(self._extract_ips(lines).most_common(20))
+        return {"source": source, "findings": findings, "ips": ips, "error": None}
+
     def _scan_threats(self, lines: list[str]) -> dict[str, list[tuple[int, str]]]:
         """Scan lines for threat patterns."""
         findings: dict[str, list[tuple[int, str]]] = {threat: [] for threat in THREAT_PATTERNS}

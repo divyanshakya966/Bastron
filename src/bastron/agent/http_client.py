@@ -56,7 +56,7 @@ class HTTPClient:
         enable_disk_cache: bool = True,
         enable_memory_cache: bool = True,
         default_rate_limit: float = 10.0,  # requests per second
-        user_agent: str = "Bastron/2.0.0",
+        user_agent: str | None = None,
     ):
         self.default_timeout = default_timeout
         self.max_retries = max_retries
@@ -64,6 +64,10 @@ class HTTPClient:
         self.enable_disk_cache = enable_disk_cache
         self.enable_memory_cache = enable_memory_cache
         self.default_rate_limit = default_rate_limit
+        if user_agent is None:
+            from bastron import __version__
+
+            user_agent = f"Bastron/{__version__}"
         self.user_agent = user_agent
 
         # Memory cache

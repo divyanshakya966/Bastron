@@ -3,82 +3,395 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bastron — Local Dashboard</title>
+<meta name="color-scheme" content="dark">
+<title>Bastron — Security Operations Console</title>
 <link rel="icon" type="image/svg+xml" href="/static/bastron-logo.svg">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <div>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Primary navigation">
     <div class="brand">
-      <img src="/static/bastron-logo.svg" alt="" width="40" height="40">
-      <h1>Bastron</h1>
+      <img src="/static/bastron-logo.svg" alt="" width="36" height="36">
+      <div>
+        <div class="brand-name">BASTRON</div>
+        <div class="brand-sub">Security Console</div>
+      </div>
     </div>
-    <div class="meta">Local & private — everything stays on this machine</div>
+    <nav class="nav" id="primary-nav">
+      <div class="nav-label">Workspace</div>
+      <button class="nav-item active" data-page="overview" aria-current="page">
+        <span class="nav-glyph" aria-hidden="true">◈</span> Overview
+      </button>
+      <button class="nav-item" data-page="analyze">
+        <span class="nav-glyph" aria-hidden="true">⌘</span> Workbench
+      </button>
+      <div class="nav-label">Results</div>
+      <button class="nav-item" data-page="reports">
+        <span class="nav-glyph" aria-hidden="true">▤</span> Reports
+      </button>
+      <button class="nav-item" data-page="system">
+        <span class="nav-glyph" aria-hidden="true">⚙</span> System
+      </button>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="status-line"><span class="dot" id="sidebar-health-dot"></span><span id="sidebar-health">Connecting…</span></div>
+      <div class="mono tiny" id="sidebar-version">—</div>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="page-title">Overview</h1>
+        <span class="topbar-sub" id="page-subtitle">Local-first security operations</span>
+      </div>
+      <div class="topbar-meta">
+        <span class="chip" id="top-model">model —</span>
+        <span class="chip" id="top-auth">auth —</span>
+        <button class="btn ghost sm" id="global-refresh" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <main id="main-content" class="content">
+      <section id="auth-panel" class="auth-banner hidden" role="region" aria-labelledby="auth-heading">
+        <div>
+          <h2 id="auth-heading">API authentication required</h2>
+          <p class="muted">This dashboard is protected by a bearer token. The token is kept only in this tab's session storage.</p>
+        </div>
+        <form id="auth-form" class="auth-form">
+          <label for="auth-token">API token</label>
+          <div class="inline-field">
+            <input type="password" id="auth-token" autocomplete="off" placeholder="Paste BASTRON_API_TOKEN">
+            <button id="auth-save" class="btn primary" type="submit">Apply token</button>
+            <button id="auth-clear" class="btn ghost" type="button">Clear</button>
+          </div>
+          <div class="status-line" id="auth-status"></div>
+        </form>
+      </section>
+
+      <!-- OVERVIEW -->
+      <section class="page active" id="page-overview" aria-labelledby="overview-heading">
+        <div class="page-heading">
+          <div>
+            <h2 id="overview-heading">Operations overview</h2>
+            <p class="muted">Runtime state, recent findings, and quick access to analysis tools.</p>
+          </div>
+          <button class="btn ghost" id="overview-refresh" type="button">Refresh data</button>
+        </div>
+
+        <div class="metric-grid" id="metric-grid">
+          <article class="metric">
+            <div class="metric-label">Runtime</div>
+            <div class="metric-value" id="metric-runtime">—</div>
+            <div class="metric-foot" id="metric-runtime-foot">Dashboard health</div>
+          </article>
+          <article class="metric">
+            <div class="metric-label">Active model</div>
+            <div class="metric-value mono small-value" id="metric-model">—</div>
+            <div class="metric-foot">Ollama routing</div>
+          </article>
+          <article class="metric">
+            <div class="metric-label">Stored reports</div>
+            <div class="metric-value" id="metric-reports">—</div>
+            <div class="metric-foot" id="metric-reports-foot">SQLite memory</div>
+          </article>
+          <article class="metric">
+            <div class="metric-label">Registered tools</div>
+            <div class="metric-value" id="metric-tools">—</div>
+            <div class="metric-foot">Closed tool vocabulary</div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="panel">
+            <div class="panel-head">
+              <h3>Security posture</h3>
+              <span class="tag">live</span>
+            </div>
+            <div id="overview-posture" class="stack">
+              <div class="empty-state">Loading system state…</div>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h3>Recent reports</h3>
+              <button class="btn link" data-goto="reports" type="button">View all</button>
+            </div>
+            <div id="overview-reports" class="stack">
+              <div class="empty-state">No report data loaded.</div>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="panel">
+            <div class="panel-head">
+              <h3>Quick actions</h3>
+            </div>
+            <div class="quick-grid">
+              <button class="quick-action" data-goto="analyze" data-workbench="logs" type="button">
+                <strong>Analyze log</strong><span>Detect brute force, injection and escalation patterns</span>
+              </button>
+              <button class="quick-action" data-goto="analyze" data-workbench="code" type="button">
+                <strong>Review source</strong><span>Security and quality findings with locations</span>
+              </button>
+              <button class="quick-action" data-goto="analyze" data-workbench="cve" type="button">
+                <strong>Explain CVE</strong><span>Offline knowledge base or live vulnerability feeds</span>
+              </button>
+              <button class="quick-action" data-goto="analyze" data-workbench="chat" type="button">
+                <strong>Ask the agent</strong><span>Natural-language routing through approved tools</span>
+              </button>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h3>Service checks</h3>
+            </div>
+            <div id="overview-services" class="status-list">
+              <div class="empty-state">Loading checks…</div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- WORKBENCH -->
+      <section class="page" id="page-analyze" aria-labelledby="analyze-heading">
+        <div class="page-heading">
+          <div>
+            <h2 id="analyze-heading">Analysis workbench</h2>
+            <p class="muted">Deterministic scanners run locally. Findings are normalized into severity-ranked tables.</p>
+          </div>
+        </div>
+
+        <div class="subtabs" id="workbench-tabs" role="tablist" aria-label="Analysis tools">
+          <button class="subtab active" data-workbench="logs" role="tab" aria-selected="true" type="button">Log analysis</button>
+          <button class="subtab" data-workbench="code" role="tab" aria-selected="false" type="button">Code review</button>
+          <button class="subtab" data-workbench="refactor" role="tab" aria-selected="false" type="button">Refactor</button>
+          <button class="subtab" data-workbench="sast" role="tab" aria-selected="false" type="button">SAST</button>
+          <button class="subtab" data-workbench="deps" role="tab" aria-selected="false" type="button">Dependencies</button>
+          <button class="subtab" data-workbench="network" role="tab" aria-selected="false" type="button">Network</button>
+          <button class="subtab" data-workbench="password" role="tab" aria-selected="false" type="button">Password</button>
+          <button class="subtab" data-workbench="cve" role="tab" aria-selected="false" type="button">CVE lookup</button>
+          <button class="subtab" data-workbench="chat" role="tab" aria-selected="false" type="button">Agent chat</button>
+        </div>
+
+        <div class="workbench-panel active" id="wb-logs" role="tabpanel">
+          <article class="panel">
+            <div class="panel-head"><h3>Log analysis</h3><span class="tag">local</span></div>
+            <form class="tool-form" id="form-logs">
+              <label for="log-file">Upload a log file</label>
+              <input type="file" id="log-file" accept=".log,.txt,text/*">
+              <button class="btn primary" id="log-send" type="submit">Analyze log</button>
+            </form>
+            <div class="tool-status" id="log-status"></div>
+            <div id="log-findings" class="findings-host"></div>
+            <details class="raw-report"><summary>Raw report</summary><pre class="output" id="log-output">No report yet.</pre></details>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-code" role="tabpanel">
+          <article class="panel">
+            <div class="panel-head"><h3>Code review</h3><span class="tag">local</span></div>
+            <form class="tool-form" id="form-code">
+              <label for="code-file">Upload a source file</label>
+              <input type="file" id="code-file" accept=".py,.js,.ts,.go,.java,.rb,.php,.c,.cpp,.cs,.txt">
+              <button class="btn primary" id="code-send" type="submit">Review code</button>
+            </form>
+            <div class="tool-status" id="code-status"></div>
+            <div id="code-findings" class="findings-host"></div>
+            <details class="raw-report"><summary>Raw report</summary><pre class="output" id="code-output">No report yet.</pre></details>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-refactor" role="tabpanel">
+          <article class="panel">
+            <div class="panel-head"><h3>Refactoring advisor</h3><span class="tag">local</span></div>
+            <form class="tool-form" id="form-refactor">
+              <label for="refactor-file">Upload a source file</label>
+              <input type="file" id="refactor-file" accept=".py,.js,.ts,.go,.java,.rb,.php,.c,.cpp,.cs,.txt">
+              <button class="btn primary" id="refactor-send" type="submit">Analyze maintainability</button>
+            </form>
+            <div class="tool-status" id="refactor-status"></div>
+            <div id="refactor-findings" class="findings-host"></div>
+            <details class="raw-report"><summary>Raw report</summary><pre class="output" id="refactor-output">No report yet.</pre></details>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-sast" role="tabpanel">
+          <article class="panel">
+            <div class="panel-head"><h3>Static application security testing</h3><span class="tag">bandit / semgrep / built-in</span></div>
+            <form class="tool-form" id="form-sast">
+              <label for="sast-file">Upload a source file</label>
+              <input type="file" id="sast-file" accept=".py,.js,.ts,.go,.java,.rb,.php,.c,.cpp,.cs,.txt">
+              <button class="btn primary" id="sast-send" type="submit">Run SAST</button>
+            </form>
+            <div class="tool-status" id="sast-status"></div>
+            <div id="sast-findings" class="findings-host"></div>
+            <details class="raw-report"><summary>Raw report</summary><pre class="output" id="sast-output">No report yet.</pre></details>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-deps" role="tabpanel">
+          <article class="panel">
+            <div class="panel-head"><h3>Dependency audit</h3><span class="tag">pip / npm / bundled advisories</span></div>
+            <form class="tool-form" id="form-deps">
+              <label for="deps-file">Upload a dependency manifest</label>
+              <input type="file" id="deps-file" accept=".txt,.json,.lock">
+              <p class="hint">Examples: requirements.txt, package.json, package-lock.json</p>
+              <button class="btn primary" id="deps-send" type="submit">Audit dependencies</button>
+            </form>
+            <div class="tool-status" id="deps-status"></div>
+            <div id="deps-findings" class="findings-host"></div>
+            <details class="raw-report"><summary>Raw report</summary><pre class="output" id="deps-output">No report yet.</pre></details>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-network" role="tabpanel">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head"><h3>PCAP text export</h3><span class="tag">tshark / wireshark</span></div>
+              <form class="tool-form" id="form-pcap">
+                <label for="pcap-file">Upload a tshark/Wireshark text export</label>
+                <input type="file" id="pcap-file" accept=".txt,.csv,.log,text/*">
+                <button class="btn primary" id="pcap-send" type="submit">Analyze capture</button>
+              </form>
+              <div class="tool-status" id="pcap-status"></div>
+              <div id="pcap-findings" class="findings-host"></div>
+              <details class="raw-report"><summary>Raw report</summary><pre class="output" id="pcap-output">No report yet.</pre></details>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><h3>Nmap scan output</h3><span class="tag">port risk</span></div>
+              <form class="tool-form" id="form-nmap">
+                <label for="nmap-file">Upload nmap text output</label>
+                <input type="file" id="nmap-file" accept=".txt,.nmap,.xml,.log,text/*">
+                <button class="btn primary" id="nmap-send" type="submit">Analyze scan</button>
+              </form>
+              <div class="tool-status" id="nmap-status"></div>
+              <div id="nmap-findings" class="findings-host"></div>
+              <details class="raw-report"><summary>Raw report</summary><pre class="output" id="nmap-output">No report yet.</pre></details>
+            </article>
+          </div>
+        </div>
+
+        <div class="workbench-panel" id="wb-password" role="tabpanel">
+          <article class="panel narrow-panel">
+            <div class="panel-head"><h3>Password strength</h3><span class="tag">never stored</span></div>
+            <form class="tool-form" id="form-password">
+              <label for="password-input">Password</label>
+              <input type="password" id="password-input" autocomplete="off" placeholder="Checked locally and never saved">
+              <p class="hint">Prefer a passphrase of four or more unrelated words. The value is sent only to this local server and is never written to audit logs.</p>
+              <button class="btn primary" id="password-send" type="submit">Check strength</button>
+            </form>
+            <div class="tool-status" id="password-status"></div>
+            <div id="password-findings" class="findings-host"></div>
+            <details class="raw-report"><summary>Raw report</summary><pre class="output" id="password-output">No report yet.</pre></details>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-cve" role="tabpanel">
+          <article class="panel narrow-panel">
+            <div class="panel-head"><h3>CVE / vulnerability lookup</h3><span class="tag">offline + optional live</span></div>
+            <form class="tool-form" id="form-cve">
+              <label for="cve-id">CVE identifier</label>
+              <input type="text" id="cve-id" placeholder="CVE-2021-44228" autocomplete="off">
+              <label class="inline-check"><input type="checkbox" id="cve-live"> Query live vulnerability APIs</label>
+              <button class="btn primary" id="cve-send" type="submit">Explain</button>
+            </form>
+            <div class="tool-status" id="cve-status"></div>
+            <pre class="output" id="cve-output">Look up a CVE in the local knowledge base or query the live API.</pre>
+          </article>
+        </div>
+
+        <div class="workbench-panel" id="wb-chat" role="tabpanel">
+          <article class="panel">
+            <div class="panel-head"><h3>Agent chat</h3><span class="tag">tool-routed</span></div>
+            <form class="tool-form" id="form-chat">
+              <label for="chat-message">Message</label>
+              <textarea id="chat-message" placeholder="Ask about Log4Shell, review a snippet, explain a CVE…"></textarea>
+              <button class="btn primary" id="chat-send" type="submit">Send</button>
+            </form>
+            <div class="tool-status" id="chat-status"></div>
+            <pre class="output tall" id="chat-output">No messages yet.</pre>
+          </article>
+        </div>
+      </section>
+
+      <!-- REPORTS -->
+      <section class="page" id="page-reports" aria-labelledby="reports-heading">
+        <div class="page-heading">
+          <div>
+            <h2 id="reports-heading">Reports &amp; exports</h2>
+            <p class="muted">Inspect stored reports, export them as Markdown, HTML, or PDF, and download generated artifacts.</p>
+          </div>
+          <button class="btn ghost" id="reports-refresh" type="button">Refresh reports</button>
+        </div>
+
+        <div class="split-layout">
+          <article class="panel">
+            <div class="panel-head">
+              <h3>Stored reports</h3>
+              <span class="tag" id="reports-count">0</span>
+            </div>
+            <div id="reports-list" class="list-stack">
+              <div class="empty-state">Loading reports…</div>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h3 id="report-detail-title">Report detail</h3>
+              <span class="tag" id="report-detail-type">—</span>
+            </div>
+            <div class="export-actions" id="report-export-actions">
+              <button class="btn sm" data-export="md" type="button">Export Markdown</button>
+              <button class="btn sm" data-export="html" type="button">Export HTML</button>
+              <button class="btn sm" data-export="pdf" type="button">Export PDF</button>
+            </div>
+            <div class="tool-status" id="report-status"></div>
+            <pre class="output tall" id="report-detail">Select a stored report to inspect its contents.</pre>
+          </article>
+        </div>
+
+        <article class="panel">
+          <div class="panel-head">
+            <h3>Exported files</h3>
+            <span class="tag" id="exports-count">0</span>
+          </div>
+          <div id="exports-list" class="list-stack">
+            <div class="empty-state">No exported files yet.</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- SYSTEM -->
+      <section class="page" id="page-system" aria-labelledby="system-heading">
+        <div class="page-heading">
+          <div>
+            <h2 id="system-heading">System &amp; tools</h2>
+            <p class="muted">Local runtime metadata, registered tools, and agent statistics.</p>
+          </div>
+          <button class="btn ghost" id="system-refresh" type="button">Refresh system</button>
+        </div>
+        <div class="grid-2">
+          <article class="panel">
+            <div class="panel-head"><h3>Agent statistics</h3></div>
+            <ul class="stats" id="stats-list"><li>loading…</li></ul>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><h3>Registered tools</h3></div>
+            <ul class="stats" id="tools-list"><li>loading…</li></ul>
+          </article>
+        </div>
+        <article class="panel">
+          <div class="panel-head"><h3>Runtime information</h3></div>
+          <ul class="stats" id="runtime-list"><li>loading…</li></ul>
+        </article>
+      </section>
+    </main>
   </div>
-  <div class="meta" id="header-meta">loading…</div>
-</header>
-
-<main>
-  <section id="auth-panel" class="hidden">
-    <h2>Authentication</h2>
-    <label for="auth-token">API token</label>
-    <input type="password" id="auth-token" autocomplete="off" placeholder="paste the BASTRON_API_TOKEN value">
-    <button id="auth-save" class="secondary">Apply token</button>
-    <div class="status" id="auth-status"></div>
-  </section>
-
-  <section>
-    <h2>Chat</h2>
-    <label for="chat-message">Message</label>
-    <textarea id="chat-message" placeholder="Ask about Log4Shell, review a snippet, explain a CVE…"></textarea>
-    <button id="chat-send">Send</button>
-    <div class="status" id="chat-status"></div>
-    <pre class="output" id="chat-output">No messages yet.</pre>
-  </section>
-
-  <section>
-    <h2>Log analysis</h2>
-    <label for="log-file">Upload a log file</label>
-    <input type="file" id="log-file">
-    <button id="log-send">Analyse</button>
-    <div class="status" id="log-status"></div>
-    <pre class="output" id="log-output">Upload a log file to scan it for threats.</pre>
-  </section>
-
-  <section>
-    <h2>Code review</h2>
-    <label for="code-file">Upload a source file</label>
-    <input type="file" id="code-file">
-    <button id="code-send">Review</button>
-    <div class="status" id="code-status"></div>
-    <pre class="output" id="code-output">Upload a source file to review it for security issues.</pre>
-  </section>
-
-  <section>
-    <h2>CVE lookup</h2>
-    <label for="cve-id">CVE identifier</label>
-    <input type="text" id="cve-id" placeholder="CVE-2021-44228">
-    <label for="cve-live" class="inline-check">
-      <input type="checkbox" id="cve-live"> Live API lookup
-    </label>
-    <button id="cve-send">Explain</button>
-    <div class="status" id="cve-status"></div>
-    <pre class="output" id="cve-output">Look up a CVE in the local knowledge base or query the live API.</pre>
-  </section>
-
-  <section>
-    <h2>Agent status</h2>
-    <ul class="stats" id="stats-list"><li>loading…</li></ul>
-    <button class="secondary" id="stats-refresh">Refresh</button>
-  </section>
-
-  <section>
-    <h2>Tools</h2>
-    <ul class="stats" id="tools-list"><li>loading…</li></ul>
-  </section>
-</main>
-
+</div>
+<div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

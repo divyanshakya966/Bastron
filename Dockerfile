@@ -9,7 +9,7 @@
 # The package is installed as a normal Python distribution, so the image
 # contains the same `bastron` entry point a developer gets from `pip install`.
 
-FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS base
+FROM python:3.15-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017 AS base
 
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="Bastron" \

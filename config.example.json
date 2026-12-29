@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy this file to config.local.json and edit it. config.local.json is git-ignored, so your personal model choices and tokens stay private. Every key is optional; the environment overrides the file, and command-line flags override both.",
+  "_comment": "Copy this file to config.local.json or ~/.config/bastron/config.json (mode 0600) and edit it. Both stay private. Every key is optional; the environment overrides the file, and command-line flags override both.",
   "model": "qwen3:4b",
   "models": {
     "default": "qwen3:4b",

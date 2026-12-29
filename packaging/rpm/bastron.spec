@@ -3,7 +3,7 @@
 %global pypi_name bastron
 
 Name:           bastron
-Version:        %{?version}%{!?version:2.0.0}
+Version:        %{?version}%{!?version:1.0.1}
 Release:        1%{?dist}
 Summary:        Local-first security and engineering toolkit
 
@@ -165,7 +165,13 @@ exit 0
 %{_prefix}/lib/python*/site-packages/bastron-*.dist-info/
 
 %changelog
-* Mon Dec 07 2026 Bastron maintainers <noreply@example.invalid> - 2.0.0-1
+* Tue Dec 29 2026 Bastron maintainers <noreply@example.invalid> - 1.0.1-1
+- Validate configuration with check, add init migration and config permissions.
+- Add managed dashboard lifecycle commands and quiet interactive startup.
+- Ship the redesigned operator console, workbench tools and report exports.
+- Synchronise version metadata, documentation and package versions.
+
+* Mon Dec 07 2026 Bastron maintainers <noreply@example.invalid> - 1.0.0-1
 - Package the tool for Fedora and RHEL so that "dnf install bastron"
   provides the "bastron" command.
 - Split the dashboard runtime into the bastron-web subpackage.

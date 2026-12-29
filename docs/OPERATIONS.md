@@ -46,9 +46,22 @@ bastron --export latest --formats md,html,pdf
 
 ### Dashboard
 
+Run the dashboard in the foreground:
+
 ```bash
 bastron --serve --host 127.0.0.1 --port 8000
 ```
+
+Or manage a background dashboard from an interactive session:
+
+```text
+You: up       # start and verify the dashboard, state in data_dir/dashboard.json
+You: status   # show version, dashboard, Ollama and memory health
+You: down     # stop only the process started by this data directory
+```
+
+`serve` respects `BASTRON_HOST`/`BASTRON_PORT` (or config) and prints the
+reachable URL. Background logs go to `<data_dir>/logs/dashboard.log`.
 
 ### Exit behaviour
 
@@ -76,10 +89,12 @@ esac
 
 ## Observability
 
-The agent emits structured logs to stderr and, when `BASTRON_LOG_FILE` is set, to
-a file as well. In JSON mode each line is a self-contained object, which means
-a container runtime, `journald` or a log collector can ingest the output
-without a parser.
+The agent emits structured logs to stderr for one-shot commands and the
+dashboard, and to `BASTRON_LOG_FILE` when configured. Interactive sessions are
+quiet by default: no log output is printed to the terminal and records go to
+the configured log file (use `--verbose` to enable debug console output). In
+JSON mode each line is a self-contained object, which means a container
+runtime, `journald` or a log collector can ingest the output without a parser.
 
 ### Log events
 
@@ -118,7 +133,7 @@ Human-readable output for interactive debugging:
 
 ```bash
 export BASTRON_LOG_FORMAT=text
-export LOG_LEVEL=DEBUG
+export BASTRON_LOG_LEVEL=DEBUG
 ```
 
 ```text

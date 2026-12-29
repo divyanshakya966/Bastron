@@ -163,7 +163,7 @@ bastron --analyze-log /var/log/auth.log
 ### Build and run
 
 ```bash
-docker build -t bastron:1.2.0 .
+docker build -t bastron:1.0.1 .
 
 docker run --rm \
   --name bastron \
@@ -173,7 +173,7 @@ docker run --rm \
   --add-host host.docker.internal:host-gateway \
   -v bastron-data:/app/data \
   -v bastron-reports:/app/reports \
-  bastron:1.2.0
+  bastron:1.0.1
 ```
 
 The image runs as the unprivileged user `bastron` (uid 10001), ships no model
@@ -203,7 +203,7 @@ Mount your own configuration file to override the image defaults:
 docker run --rm \
   -v "$PWD/config.local.json:/app/config.local.json:ro" \
   -e BASTRON_CONFIG_FILE=/app/config.local.json \
-  bastron:1.2.0
+  bastron:1.0.1
 ```
 
 The file is read-only inside the container and holds your model routing. Keep
@@ -213,15 +213,15 @@ any token in it out of the image.
 
 | Tag | Points to |
 |-----|-----------|
-| `1.2.0` | The released image, immutable |
-| `1.2` | The latest patch of the `1.2` series |
+| `1.0.1` | The released image, immutable |
+| `1.0` | The latest patch of the `1.0` series |
 | `latest` | The latest release |
 | `master` | The latest build of the default branch |
 
 Pull a released image by its full version and pin it in production:
 
 ```bash
-docker pull ghcr.io/divyanshakya966/bastron:1.2.0
+docker pull ghcr.io/divyanshakya966/bastron:1.0.1
 ```
 
 The build of every commit records its source revision in the

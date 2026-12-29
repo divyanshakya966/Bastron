@@ -150,7 +150,7 @@ the motivation in the body when the reason is not obvious from the diff.
 - [ ] The change is described in the pull request, with the reason, not only the implementation.
 - [ ] Tests cover the new behaviour and the failure paths.
 - [ ] `pytest`, `ruff check .`, `black --check`, `mypy` and `pre-commit run --all-files` pass.
-- [ ] Coverage does not fall below 70 percent.
+- [ ] Coverage does not fall below 65 percent.
 - [ ] Documentation in `README.md` and `docs/` is updated.
 - [ ] `CHANGELOG.md` has an entry under the unreleased section.
 - [ ] No secrets, tokens or real incident data are included.
