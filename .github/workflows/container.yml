@@ -109,6 +109,9 @@ jobs:
           image: ${{ steps.image.outputs.ref }}
           format: spdx-json
           output-file: image-sbom.spdx.json
+          # Release assets are published by the Release workflow, which owns
+          # contents: write; this job keeps read-only release permissions.
+          upload-release-assets: false
 
       - name: Sign the image with cosign
         if: github.event_name != 'pull_request'
