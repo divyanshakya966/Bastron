@@ -9,7 +9,7 @@ apart.
 
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 #: Directory of the installed package.
 PACKAGE_ROOT = Path(__file__).resolve().parent

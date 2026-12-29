@@ -20,6 +20,7 @@ log analysis. It is excluded from version control so personal choices and
 secrets are never committed.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -47,7 +48,24 @@ VERSION = __version__
 
 CONFIG_FILE_NAME = "config.local.json"
 GLOBAL_CONFIG_PATH = Path.home() / ".config" / "bastron" / "config.json"
+LEGACY_GLOBAL_CONFIG_PATH = Path.home() / ".config" / "bastron" / "config.local.json"
 HOME_CONFIG_PATH = Path.home() / ".bastron" / "config.json"
+
+DEFAULT_CONFIG = {
+    "model": "llama3",
+    "models": {
+        "default": "llama3",
+        "code": "qwen2.5-coder:7b",
+        "security": "qwen3:4b",
+        "fast": "qwen3:1.7b",
+        "summarize": "qwen3:1.7b",
+        "vision": "qwen2.5-vl:7b",
+    },
+    "ollama_host": DEFAULT_OLLAMA_HOST,
+    "log_level": DEFAULT_LOG_LEVEL,
+    "log_format": "json",
+    "online_mode": DEFAULT_ONLINE_MODE,
+}
 
 
 def _default_data_dir() -> Path:
@@ -85,6 +103,9 @@ def _config_file_candidates() -> tuple:
     if cwd_config not in candidates:
         candidates.append(cwd_config)
     candidates.append(GLOBAL_CONFIG_PATH)
+    # Older releases wrote `config.local.json` under ~/.config. Keep reading
+    # it so an existing installation does not silently lose its settings.
+    candidates.append(LEGACY_GLOBAL_CONFIG_PATH)
     if HOME_CONFIG_PATH not in candidates:
         candidates.append(HOME_CONFIG_PATH)
     return tuple(candidates)
@@ -381,7 +402,13 @@ def _validate_types(settings: dict[str, Any], path: Path | None) -> dict[str, An
     return settings
 
 
-def _safe_int(value: Any, default: int, name: str, minimum: int = 0) -> int:
+def _safe_int(
+    value: Any,
+    default: int,
+    name: str,
+    minimum: int = 0,
+    maximum: int | None = None,
+) -> int:
     """Return an integer setting, falling back to the default when invalid.
 
     The value can come from a file, the environment or a command-line
@@ -401,6 +428,9 @@ def _safe_int(value: Any, default: int, name: str, minimum: int = 0) -> int:
             return default
     if value < minimum:
         LOG.warning("%s must be >= %s, got %s, using %s", name, minimum, value, default)
+        return default
+    if maximum is not None and value > maximum:
+        LOG.warning("%s must be <= %s, got %s, using %s", name, maximum, value, default)
         return default
     return value
 
@@ -473,7 +503,10 @@ def load_config(overrides: dict[str, Any] | None = None) -> Config:
             "rate_limit_per_minute",
         ),
         log_level=_safe_str(
-            _env("LOG_LEVEL", file_settings.get("log_level") or DEFAULT_LOG_LEVEL),
+            _env(
+                "BASTRON_LOG_LEVEL",
+                _env("LOG_LEVEL", file_settings.get("log_level") or DEFAULT_LOG_LEVEL),
+            ),
             DEFAULT_LOG_LEVEL,
             "log_level",
         ).upper(),
@@ -493,6 +526,7 @@ def load_config(overrides: dict[str, Any] | None = None) -> Config:
             8000,
             "port",
             minimum=1,
+            maximum=65535,
         ),
         online_mode=_env_bool("BASTRON_ONLINE_MODE", file_settings.get("online_mode", DEFAULT_ONLINE_MODE)),
         http_timeout=_safe_int(
@@ -522,6 +556,9 @@ def load_config(overrides: dict[str, Any] | None = None) -> Config:
 
     if config.log_format not in ("json", "text"):
         config.log_format = "json"
+    if config.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+        LOG.warning("unknown log_level %r, using %s", config.log_level, DEFAULT_LOG_LEVEL)
+        config.log_level = DEFAULT_LOG_LEVEL
     return config
 
 
@@ -593,6 +630,83 @@ def reload_config(overrides: dict[str, Any] | None = None) -> Config:
     return _CONFIG
 
 
+def validate_config(config: Config | None = None) -> list[str]:
+    """Return human-readable problems with the resolved configuration."""
+    config = config or get_config()
+    problems: list[str] = []
+
+    if not str(config.model or "").strip():
+        problems.append("model must not be empty")
+    if not config.ollama_host.startswith(("http://", "https://")):
+        problems.append("ollama_host must start with http:// or https://")
+    if not 1 <= int(config.port) <= 65535:
+        problems.append("port must be between 1 and 65535")
+    if config.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+        problems.append("log_level must be DEBUG, INFO, WARNING, ERROR or CRITICAL")
+    if config.log_format not in ("json", "text"):
+        problems.append("log_format must be json or text")
+    if config.max_upload_bytes < 1024:
+        problems.append("max_upload_bytes must be at least 1024")
+    if config.rate_limit_per_minute < 0:
+        problems.append("rate_limit_per_minute must be zero or greater")
+    if config.http_timeout < 1:
+        problems.append("http_timeout must be at least 1 second")
+    if not config.data_dir.exists():
+        parent = config.data_dir.parent
+        if not parent.exists() or not os.access(parent, os.W_OK):
+            problems.append(f"data_dir is not creatable: {config.data_dir}")
+    elif not os.access(config.data_dir, os.W_OK):
+        problems.append(f"data_dir is not writable: {config.data_dir}")
+    if config.reports_dir.exists() and not os.access(config.reports_dir, os.W_OK):
+        problems.append(f"reports_dir is not writable: {config.reports_dir}")
+    if config.api_token is not None and len(config.api_token) < 16:
+        problems.append("api_token must be at least 16 characters")
+    return problems
+
+
+def validate_config_file(path: Path | None = None) -> list[str]:
+    """Validate the JSON syntax and known keys of a configuration file."""
+    path = path or find_config_file()
+    if path is None:
+        return []
+    problems: list[str] = []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        return [f"{path}: {error}"]
+    if not isinstance(raw, dict):
+        return [f"{path}: top-level value must be a JSON object"]
+    known = set(Config.__dataclass_fields__) | {"_comment"}
+    for key in sorted(set(raw) - known):
+        problems.append(f"{path}: unknown setting {key!r}")
+    return problems
+
+
+def write_default_config(path: Path | None = None, force: bool = False) -> Path:
+    """Write a default configuration file with owner-only permissions.
+
+    Returns the path that was written. Raises FileExistsError when a file
+    already exists unless ``force`` is true.
+    """
+    path = path or GLOBAL_CONFIG_PATH
+    path = path.expanduser()
+    if path.exists() and not force:
+        raise FileExistsError(str(path))
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path == GLOBAL_CONFIG_PATH.expanduser():
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+    payload = json.dumps(DEFAULT_CONFIG, indent=2) + "\n"
+    path.write_text(payload, encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return path
+
+
 class JsonFormatter(logging.Formatter):
     """Render log records as one JSON object per line."""
 
@@ -628,35 +742,61 @@ class TextFormatter(logging.Formatter):
         return f"{base} | {rendered}"
 
 
-def configure_logging(config: Config | None = None, force: bool = False) -> logging.Logger:
+def configure_logging(
+    config: Config | None = None,
+    force: bool = False,
+    console_level: int | str | None = None,
+    console_format: str | None = None,
+) -> logging.Logger:
     """Configure the root logger from the resolved configuration.
 
     Logs go to stderr in JSON format by default so they can be shipped by a
-    container runtime without additional parsing. Set BASTRON_LOG_FORMAT=text
-    for human-readable output.
+    container runtime without additional parsing. Interactive terminals pass
+    a console level above CRITICAL when quiet and ``text`` formatting for
+    ``--verbose`` so operational logs never pollute the interface.
+
+    ``force=True`` replaces only the handlers managed by this function.
     """
     config = config or get_config()
     root = logging.getLogger()
     if root.handlers and not force:
         return root
+    if force:
+        for handler in list(root.handlers):
+            if getattr(handler, "_bastron_handler", False):
+                root.removeHandler(handler)
+                with contextlib.suppress(Exception):
+                    handler.close()
 
     level = getattr(logging, config.log_level, logging.INFO)
-    root.setLevel(level)
-
-    formatter: logging.Formatter
-    if config.log_format == "text":
-        formatter = TextFormatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    if isinstance(console_level, str):
+        resolved_console = getattr(logging, console_level, logging.INFO)
     else:
-        formatter = JsonFormatter()
+        resolved_console = console_level
+    if resolved_console is None:
+        resolved_console = level
+    root.setLevel(min(level, resolved_console) if resolved_console else level)
+
+    def _formatter(fmt: str) -> logging.Formatter:
+        if fmt == "text":
+            return TextFormatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+        return JsonFormatter()
+
+    stream_formatter = _formatter(console_format or config.log_format)
+    file_formatter = _formatter(config.log_format)
 
     stream_handler = logging.StreamHandler(sys.stderr)
-    stream_handler.setFormatter(formatter)
+    stream_handler.setLevel(resolved_console if resolved_console is not None else level)
+    stream_handler.setFormatter(stream_formatter)
+    stream_handler._bastron_handler = True  # type: ignore[attr-defined]
     root.addHandler(stream_handler)
 
     if config.log_file:
         config.log_file.parent.mkdir(parents=True, exist_ok=True)
         file_handler = logging.FileHandler(config.log_file, encoding="utf-8")
-        file_handler.setFormatter(formatter)
+        file_handler.setLevel(level)
+        file_handler.setFormatter(file_formatter)
+        file_handler._bastron_handler = True  # type: ignore[attr-defined]
         root.addHandler(file_handler)
 
     logging.getLogger("uvicorn.access").disabled = True

@@ -28,19 +28,26 @@ choices, and any token you keep beside them, never reach the repository.
 
 ## The Local Configuration File
 
-Copy the template and edit it:
+Copy the template and edit it (project-local), or create the canonical
+per-user file with `init` inside an interactive session:
 
 ```bash
 cp config.example.json config.local.json
 ```
 
-`config.local.json` is git-ignored. It is searched in this order:
+`config.local.json` is git-ignored. The canonical per-user file is
+`~/.config/bastron/config.json` (mode `0600`); a legacy
+`~/.config/bastron/config.local.json` is also still read and is migrated by
+`init`. Files are searched in this order:
 
 | Order | Path | Use |
 |-------|------|-----|
 | 1 | the path in `BASTRON_CONFIG_FILE` | an explicit override |
 | 2 | `<project>/config.local.json` | per-checkout settings |
-| 3 | `~/.config/bastron/config.json` | per-user settings for every checkout |
+| 3 | `<cwd>/config.local.json` | current-directory settings |
+| 4 | `~/.config/bastron/config.json` | per-user settings for every checkout |
+| 5 | `~/.config/bastron/config.local.json` | legacy per-user settings |
+| 6 | `~/.bastron/config.json` | legacy per-user settings |
 
 A key that starts with `_` is treated as a comment and ignored. Any other
 unknown key is reported in the log and skipped, so a typo never stops the

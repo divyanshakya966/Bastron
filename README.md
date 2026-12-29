@@ -59,7 +59,7 @@ The design constraints are deliberate:
 | Automation | Safe file reading, whitelisted command execution with approval gates, scheduled log monitoring, console/file/webhook alerting |
 | Memory | SQLite conversations and audit trail, vector memory with FAISS, ChromaDB or a dependency-free fallback, searchable project knowledge base |
 | Interfaces | Interactive CLI, one-shot CLI modes, local FastAPI dashboard |
-| Reporting | Markdown, HTML and dependency-free PDF export, plus an OpenAPI-documented HTTP API |
+| Reporting | Markdown, HTML and dependency-free PDF export, plus a documented local HTTP API |
 
 ## Quick Start
 
@@ -140,6 +140,10 @@ python -m pytest tests/ -q
 | `bastron --deps <path>` | Dependency vulnerability audit |
 | `bastron --review-code <file>` | Review a source file |
 | `bastron --analyze-log <file>` | Analyse a log file for threats |
+| `bastron --nmap <file>` | Parse nmap scan output |
+| `bastron --pcap <file>` | Analyse a tshark/Wireshark text export |
+| `bastron --refactor <file>` | Suggest refactoring steps |
+| `bastron --check-password` | Check a password read securely from stdin |
 | `bastron --cve <CVE-ID> [--live] [--llm]` | Explain a vulnerability with live API and LLM processing |
 | `bastron --cve-search <keyword>` | Search vulnerabilities by keyword |
 | `bastron --cve-recent <days>` | Show recent vulnerabilities |
@@ -147,7 +151,8 @@ python -m pytest tests/ -q
 | `bastron --show-config` | Print the resolved configuration, secrets masked |
 | `bastron --version` | Print the version |
 
-Run `bastron --help` for the full list.
+Scan and analysis modes support `--json`, `--sarif`, `--output FILE` and
+`--fail-on SEVERITY` for CI gates. Run `bastron --help` for the full list.
 
 ## Usage
 
@@ -168,15 +173,15 @@ Type `help` inside the session for the command list.
 | `tools` | List available tools |
 | `models` | Show the model routing and the models installed locally |
 | `model <name>` | Switch the default model for this session |
-| `init` | Create default config or workspace |
-| `up` | Spin up or apply the stack |
-| `status` | Show running state, versions, and health |
-| `down` | Tear down resources |
-| `clean` | Reset resources and cache |
-| `doctor` | Check deps, permissions, environment |
-| `audit` | Verify security posture |
-| `check` | Verify config syntax |
-| `update` | Self-update or pull latest templates |
+| `init [--force]` | Write the canonical `~/.config/bastron/config.json` (migrates legacy config) |
+| `up` | Start and verify the managed background dashboard |
+| `status` | Show version, dashboard, Ollama and memory health |
+| `down` | Stop the managed background dashboard |
+| `clean [--all]` | Clear caches; `--all` also clears vector memory after confirmation |
+| `doctor` | Check dependencies, configuration and permissions |
+| `audit [path]` | Run dependency and static-analysis audits |
+| `check [file]` | Validate configuration syntax and effective settings |
+| `update` | Check PyPI for a newer release without modifying the installation |
 | `analyze <file>` | Analyse a log file for threats |
 | `nmap <file>` | Parse nmap scan output |
 | `pcap <file>` | Analyse a tshark/Wireshark text export |
@@ -184,7 +189,7 @@ Type `help` inside the session for the command list.
 | `cve <cve> [--live] [--llm]` | Explain a CVE, optionally via live API with LLM processing |
 | `cve-search <keyword>` | Search vulnerabilities by keyword |
 | `cve-recent [days]` | Show recent vulnerabilities (default 7 days) |
-| `passcheck <pass>` | Check password strength |
+| `passcheck [password]` | Check password strength (prompts securely by default) |
 | `monitor <file>` | Watch a log file and alert on new threats |
 | `review <file>` | Review code for security issues |
 | `refactor <file>` | Suggest refactoring steps |
@@ -248,20 +253,24 @@ export BASTRON_API_TOKEN="$(openssl rand -hex 32)"   # optional on localhost
 bastron --serve
 ```
 
-Open <http://127.0.0.1:8000>. The dashboard provides chat, log upload and
-analysis, code upload and review, CVE lookup, live agent statistics and the
-tool list. All assets are served locally; there are no CDN requests. The full
-API reference is in [docs/API.md](docs/API.md).
+Open <http://127.0.0.1:8000>. The dashboard is a local operator console with an
+overview of runtime health, a workbench for log analysis, code review,
+refactoring, SAST, dependency audits, PCAP/nmap analysis, password checks, CVE
+lookup and agent chat, plus report browsing, export (Markdown, HTML, PDF) and
+authenticated downloads. All assets are served locally; there are no CDN
+requests. With `BASTRON_API_TOKEN` set, the UI prompts for the token and keeps
+it only in that tab's session storage. The full API reference is in
+[docs/API.md](docs/API.md).
 
 ## Container
 
 ```bash
-docker build -t bastron:1.2.0 .
+docker build -t bastron:1.0.1 .
 
 docker run --rm -p 127.0.0.1:8000:8000 \
   -e BASTRON_API_TOKEN="$(openssl rand -hex 32)" \
   -v bastron-data:/app/data -v bastron-reports:/app/reports \
-  bastron:1.2.0
+  bastron:1.0.1
 ```
 
 The image runs as a non-root user, ships no model weights, exposes a health
@@ -332,18 +341,20 @@ Every setting is environment-driven. The full reference is in
 | `BASTRON_CORS_ORIGINS` | unset | Comma-separated origin allowlist |
 | `BASTRON_MAX_UPLOAD_BYTES` | `5242880` | Upload size limit |
 | `BASTRON_RATE_LIMIT_PER_MINUTE` | `60` | Per-client request budget |
-| `LOG_LEVEL` | `INFO` | Log level |
+| `BASTRON_LOG_LEVEL` | `INFO` | Log level (`LOG_LEVEL` is accepted as a fallback) |
 | `BASTRON_LOG_FORMAT` | `json` | `json` or `text` |
-| `BASTRON_LOG_FILE` | unset | Additional log file |
+| `BASTRON_LOG_FILE` | unset | Write logs to a file; interactive sessions stay quiet on the terminal unless `--verbose` |
 
 ### Local model routing
 
-Different tasks can use different models. The mapping lives in
-`config.local.json`, which is git-ignored, so your choices and any token
-stored beside them stay out of the repository.
+Different tasks can use different models. The canonical per-user file is
+`~/.config/bastron/config.json` (mode `0600`); create it with `init` from an
+interactive session. For a single checkout you can instead copy
+`config.example.json` to `config.local.json`, which is git-ignored. A legacy
+`~/.config/bastron/config.local.json` is still read and is migrated by `init`.
 
 ```bash
-cp config.example.json config.local.json
+cp config.example.json config.local.json   # project-local alternative
 bastron --list-models     # show the installed models and the routing
 bastron --show-config     # show the resolved configuration, secrets masked
 ```
@@ -511,8 +522,8 @@ Or use the Makefile targets: `make install-dev`, `make test`, `make lint`,
 | `container.yml` | Multi-architecture image build, scan, push to GHCR, cosign signing |
 | `release.yml` | Version verification, tests, SBOM, GitHub release, attestation |
 
-The pipeline enforces a coverage floor of 70 percent. Current coverage is 74
-percent across 272 passing tests. Details are in [docs/TESTING.md](docs/TESTING.md).
+The pipeline enforces a coverage floor of 65 percent. Current coverage is 73
+percent across 312 passing tests. Details are in [docs/TESTING.md](docs/TESTING.md).
 
 ## Documentation
 

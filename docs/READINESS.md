@@ -25,7 +25,7 @@ requirements.
 | Dimension | Assessment |
 |-----------|------------|
 | Functionality | Complete. Every planned capability is implemented and tested. |
-| Code quality | Good. 74% coverage across 272 tests, clean lint and type check, no known secrets. |
+| Code quality | Good. 73% coverage across 312 tests, clean lint and type check, no known secrets. |
 | Security engineering | Good for a local tool. Threat model, authentication, rate limiting, hardening headers, secret scanning, SBOM and signing are in place. |
 | Operational readiness | Good for a supervised single-host service. Structured logs, health probes, container packaging, systemd unit and backup guidance exist. |
 | Compliance posture | Not addressed. No certifications, no formal audit evidence package, no vendor support commitment. |

@@ -20,8 +20,10 @@ import hmac
 import logging
 import os
 import secrets
+import tempfile
 import time
 from collections import defaultdict, deque
+from pathlib import Path
 
 from bastron.agent.config import Config, get_config
 
@@ -166,7 +168,7 @@ def create_app(
     try:
         from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
         from fastapi.middleware.cors import CORSMiddleware
-        from fastapi.responses import HTMLResponse, JSONResponse
+        from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
         from fastapi.staticfiles import StaticFiles
     except ImportError as e:
         raise RuntimeError(
@@ -344,17 +346,143 @@ def create_app(
             raise HTTPException(status_code=400, detail="uploaded file is empty")
         return text
 
+    def _summary(findings: list[dict]) -> dict:
+        from bastron.agent.findings import build_json
+
+        return build_json("web", findings)["summary"]
+
+    def _result_payload(report: str, findings: list[dict] | None = None, extra: dict | None = None) -> dict:
+        payload: dict = {"report": report}
+        if findings is not None:
+            payload["findings"] = findings
+            payload["summary"] = _summary(findings)
+        if extra:
+            payload.update(extra)
+        return payload
+
+    def _analyzer(name: str):
+        tools = getattr(brain, "tools", None)
+        registry = getattr(tools, "tools", {}) if tools is not None else {}
+        return registry.get(name) if isinstance(registry, dict) else None
+
     @app.post("/api/analyze-log", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
     async def analyze_log(file: UploadFile = File(...)):
         """Analyse an uploaded log file."""
         text = await read_upload(file)
-        return {"report": brain.run_tool("log_analyzer", log_text=text)}
+        report = brain.run_tool("log_analyzer", log_text=text)
+        analyzer = _analyzer("log_analyzer")
+        findings = None
+        if hasattr(analyzer, "scan_findings"):
+            result = analyzer.scan_findings(log_text=text)
+            findings = result.get("findings", [])
+        return _result_payload(report, findings)
 
     @app.post("/api/review-code", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
     async def review_code(file: UploadFile = File(...)):
         """Review an uploaded source file."""
         text = await read_upload(file)
-        return {"report": brain.run_tool("code_reviewer", code=text, filename=file.filename or "uploaded")}
+        filename = file.filename or "uploaded"
+        report = brain.run_tool("code_reviewer", code=text, filename=filename)
+        reviewer = _analyzer("code_reviewer")
+        findings = None
+        if hasattr(reviewer, "scan"):
+            findings = reviewer.scan(text, filename)
+        return _result_payload(report, findings)
+
+    @app.post("/api/refactor", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    async def refactor_code(file: UploadFile = File(...)):
+        """Return refactoring suggestions for an uploaded source file."""
+        text = await read_upload(file)
+        filename = file.filename or "uploaded"
+        report = brain.run_tool("refactor_advisor", code=text, filename=filename)
+        advisor = _analyzer("refactor_advisor")
+        findings = None
+        if hasattr(advisor, "suggestions"):
+            suggestions = advisor.suggestions(text, filename)
+            findings = [
+                {
+                    "severity": item.get("severity", "LOW"),
+                    "rule": "refactor",
+                    "file": filename,
+                    "line": item.get("line", 0),
+                    "message": item.get("title", "Refactoring suggestion"),
+                    "detail": item.get("detail", ""),
+                }
+                for item in suggestions
+            ]
+        return _result_payload(report, findings)
+
+    @app.post("/api/pcap", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    async def analyze_pcap(file: UploadFile = File(...)):
+        """Analyse an uploaded tshark/Wireshark text export."""
+        text = await read_upload(file)
+        report = brain.run_tool("pcap_parser", raw_output=text)
+        parser_tool = _analyzer("pcap_parser")
+        findings = None
+        if hasattr(parser_tool, "analyze_findings"):
+            result = parser_tool.analyze_findings(raw_output=text)
+            findings = result.get("findings", [])
+        return _result_payload(report, findings)
+
+    @app.post("/api/nmap", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    async def analyze_nmap(file: UploadFile = File(...)):
+        """Analyse an uploaded nmap text scan."""
+        text = await read_upload(file)
+        report = brain.run_tool("nmap_parser", raw_output=text)
+        parser_tool = _analyzer("nmap_parser")
+        findings = None
+        if hasattr(parser_tool, "parse_findings"):
+            result = parser_tool.parse_findings(raw_output=text)
+            findings = result.get("findings", [])
+        return _result_payload(report, findings)
+
+    @app.post("/api/password", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    def check_password(payload: dict):
+        """Score a password locally. The value is never logged or stored."""
+        password = str((payload or {}).get("password", ""))
+        if not password:
+            raise HTTPException(status_code=400, detail="password is required")
+        report = brain.run_tool("password_checker", password=password)
+        checker = _analyzer("password_checker")
+        findings = None
+        extra = None
+        if hasattr(checker, "check_findings"):
+            result = checker.check_findings(password)
+            findings = result.pop("findings", [])
+            extra = result
+        return _result_payload(report, findings, extra)
+
+    @app.post("/api/sast", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    async def scan_sast(file: UploadFile = File(...)):
+        """Run static analysis on an uploaded source file."""
+        text = await read_upload(file)
+        filename = os.path.basename(file.filename or "upload.py")
+        scanner = _analyzer("sast_scanner")
+        if not hasattr(scanner, "scan_findings"):
+            report = brain.run_tool("sast_scanner", path=filename)
+            return {"report": report}
+        with tempfile.TemporaryDirectory(prefix="bastron-sast-") as directory:
+            target = Path(directory) / filename
+            target.write_text(text, encoding="utf-8")
+            result = scanner.scan_findings(str(target))
+            report = scanner.scan(str(target))
+        return _result_payload(report, result.get("findings", []))
+
+    @app.post("/api/deps", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    async def scan_deps(file: UploadFile = File(...)):
+        """Audit dependencies from an uploaded manifest file."""
+        text = await read_upload(file)
+        filename = os.path.basename(file.filename or "requirements.txt")
+        scanner = _analyzer("dependency_scanner")
+        if not hasattr(scanner, "scan_findings"):
+            report = brain.run_tool("dependency_scanner", path=filename)
+            return {"report": report}
+        with tempfile.TemporaryDirectory(prefix="bastron-deps-") as directory:
+            target = Path(directory) / filename
+            target.write_text(text, encoding="utf-8")
+            result = scanner.scan_findings(directory)
+            report = scanner.scan(directory)
+        return _result_payload(report, result.get("findings", []))
 
     @app.post("/api/cve", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
     def cve(payload: dict):
@@ -422,7 +550,6 @@ def create_app(
 
         requested = payload or {}
         fmt = str(requested.get("format", "md")).strip().lower()
-        title = str(requested.get("title", "Security Report"))
         report_id = requested.get("report_id")
 
         stored = brain.memory.get_reports()
@@ -436,6 +563,9 @@ def create_app(
             if latest is None:
                 raise HTTPException(status_code=404, detail="report not found")
 
+        default_title = latest.get("title") or latest.get("type") or "Security Report"
+        title = str(requested.get("title") or default_title)
+
         from bastron.agent.reporter import ReportExporter
 
         exporter = ReportExporter(output_dir=str(config.reports_dir))
@@ -445,9 +575,55 @@ def create_app(
             report_type=latest.get("type", "report"),
             formats=[fmt],
         )
-        if results and "error" in results[0]:
+        if not results:
+            raise HTTPException(status_code=500, detail="export produced no output")
+        if "error" in results[0]:
             raise HTTPException(status_code=400, detail=results[0]["error"])
-        return {"path": results[0]["path"], "format": fmt}
+        filename = os.path.basename(str(results[0].get("path", "")))
+        return {
+            "format": fmt,
+            "filename": filename,
+            "size": results[0].get("size", 0),
+            "download_url": f"/api/exports/{filename}",
+        }
+
+    @app.get("/api/exports", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    def exports():
+        """List exported report files without exposing server paths."""
+        from bastron.agent.reporter import ReportExporter
+
+        exporter = ReportExporter(output_dir=str(config.reports_dir))
+        files = [
+            {
+                "name": item["name"],
+                "size": item["size"],
+                "modified": item["modified"],
+                "download_url": f"/api/exports/{item['name']}",
+            }
+            for item in exporter.list_reports()
+        ]
+        return {"exports": files}
+
+    @app.get("/api/exports/{filename}", dependencies=[Depends(require_auth), Depends(enforce_rate_limit)])
+    def download_export(filename: str):
+        """Download a report exported by this server."""
+        safe_name = os.path.basename(filename)
+        if safe_name != filename or safe_name in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="invalid filename")
+        root = Path(config.reports_dir).resolve()
+        target = (root / safe_name).resolve()
+        if root != target.parent or not target.is_file():
+            raise HTTPException(status_code=404, detail="export not found")
+        media_types = {
+            ".md": "text/markdown; charset=utf-8",
+            ".html": "text/html; charset=utf-8",
+            ".pdf": "application/pdf",
+        }
+        return FileResponse(
+            str(target),
+            media_type=media_types.get(target.suffix.lower(), "application/octet-stream"),
+            filename=safe_name,
+        )
 
     return app
 

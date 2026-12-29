@@ -21,7 +21,7 @@ Settings are resolved in this order, highest priority first:
 
 1. Explicit command-line flag (`--model`, `--host`, `--port`)
 2. Environment variable (`BASTRON_MODEL`, `BASTRON_HOST`, `BASTRON_PORT`)
-3. The local configuration file (`config.local.json`)
+3. The local configuration file (`config.json` or `config.local.json`)
 4. Built-in default
 
 Invalid values are rejected safely: an unparsable integer, an out-of-range
@@ -32,10 +32,19 @@ option name passed programmatically, which raises `AttributeError`.
 
 ## The Local Configuration File
 
-`config.local.json` holds personal settings, including the model assigned to
-each task role. It is git-ignored, so your choices never reach the repository.
+The canonical per-user file is `~/.config/bastron/config.json`. Inside an
+interactive session, `init` creates it with the default settings and
+owner-only permissions (directory `0700`, file `0600`). If a legacy
+`~/.config/bastron/config.local.json` exists and the canonical file does not,
+`init` migrates it automatically. For a single checkout you can instead copy
+`config.example.json` to `config.local.json`, which is git-ignored.
 
 ```bash
+# Inside an interactive session
+bastron
+You: init
+
+# Or project-local configuration
 cp config.example.json config.local.json
 ```
 
@@ -45,8 +54,10 @@ The file is searched in this order:
 |-------|------|
 | 1 | the path in `BASTRON_CONFIG_FILE` |
 | 2 | `<project>/config.local.json` |
-| 3 | `~/.config/bastron/config.json` |
-| 4 | `~/.bastron/config.json` |
+| 3 | `<cwd>/config.local.json` |
+| 4 | `~/.config/bastron/config.json` |
+| 5 | `~/.config/bastron/config.local.json` (legacy, still read) |
+| 6 | `~/.bastron/config.json` |
 
 It accepts the same settings as the environment plus a `models` mapping:
 
@@ -101,6 +112,14 @@ Inspect what was resolved, with secrets masked:
 bastron --show-config
 ```
 
+Validate the active file and effective settings from an interactive session
+with `check` (or `check path/to/config.json` for a specific file):
+
+```text
+You: check
+✅ Configuration is valid.
+```
+
 The full model routing guide is in [MODELS.md](MODELS.md).
 
 ## Environment Variables
@@ -136,7 +155,7 @@ The full model routing guide is in [MODELS.md](MODELS.md).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `BASTRON_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. `LOG_LEVEL` is accepted as a fallback. |
 | `BASTRON_LOG_FORMAT` | `json` | `json` for one object per line, `text` for human-readable output |
 | `BASTRON_LOG_FILE` | unset | Path of an additional log file. Parent directories are created automatically. |
 
@@ -193,12 +212,14 @@ database and exported reports with mode `0600`.
 
 ## Persistent Data
 
-Two files are created under `BASTRON_DATA_DIR`:
+The following files are created under `BASTRON_DATA_DIR`:
 
 | File | Contents | Backup notes |
 |------|----------|--------------|
 | `memory.db` | SQLite database with messages, reports, notes, actions and summaries | Copy the file while the agent is stopped, or use `sqlite3 memory.db ".backup out.db"` while it runs |
 | `vector_index.json` | Vector memory index | Regenerable; the knowledge base can be rebuilt with `bastron --index <dir>` |
+| `dashboard.json` | Managed dashboard PID/state written by `up` | Safe to remove when no dashboard is running |
+| `logs/dashboard.log` | Background dashboard stdout/stderr written by `up` | Rotate or truncate when needed |
 
 Both are excluded from version control. They contain conversation content and
 may contain sensitive material, so treat them as confidential. The audit
@@ -207,8 +228,14 @@ and whether it was approved.
 
 ## Logging
 
-Logs go to stderr. With the default `json` format each line is a complete JSON
-object:
+One-shot commands and the dashboard log to stderr (and to `BASTRON_LOG_FILE`
+when set). Interactive sessions are quiet by default: no log records are
+written to the terminal, and records go only to the configured log file.
+Console diagnostics are enabled with `--verbose` (or in one-shot/dashboard
+contexts). This keeps startup output clean so the banner is always the first
+thing printed.
+
+With the default `json` format each line is a complete JSON object:
 
 ```json
 {"timestamp": "2026-11-30T10:15:00+0000", "level": "INFO", "logger": "bastron.web", "message": "request", "event": "request", "request_id": "9f2c1ab34de5f601", "path": "/api/chat", "method": "POST", "status_code": 200, "duration_ms": 812.44, "client": "127.0.0.1"}
@@ -278,6 +305,6 @@ Verbose local debugging:
 
 ```bash
 export BASTRON_LOG_FORMAT=text
-export LOG_LEVEL=DEBUG
+export BASTRON_LOG_LEVEL=DEBUG
 bastron --verbose
 ```

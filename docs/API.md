@@ -24,7 +24,7 @@ The dashboard exposes a small JSON API alongside a single HTML page.
 | Default port | `8000`, override with `--port` or `BASTRON_PORT` |
 | Content type | `application/json` for the API, `multipart/form-data` for uploads |
 | OpenAPI schema | Disabled. The routes are not exposed as a browsable schema. |
-| Static assets | `GET /static/app.css`, `GET /static/app.js` |
+| Static assets | `GET /static/app.css`, `GET /static/app.js`, `GET /static/bastron-logo.svg` |
 | API versioning | Paths are unversioned today. `GET /api/version` returns the build version so clients can detect changes. |
 
 Start the server with:
@@ -157,11 +157,19 @@ operator correlate a client error with a log entry.
 | `POST` | `/api/chat` | yes | Send a natural-language message |
 | `POST` | `/api/analyze-log` | yes | Analyse an uploaded log file |
 | `POST` | `/api/review-code` | yes | Review an uploaded source file |
+| `POST` | `/api/refactor` | yes | Suggest refactoring improvements for an uploaded source file |
+| `POST` | `/api/sast` | yes | Run static analysis on an uploaded source file |
+| `POST` | `/api/deps` | yes | Audit an uploaded dependency manifest |
+| `POST` | `/api/pcap` | yes | Analyse an uploaded tshark/Wireshark text export |
+| `POST` | `/api/nmap` | yes | Analyse an uploaded nmap text scan |
+| `POST` | `/api/password` | yes | Score a password locally without storing it |
 | `POST` | `/api/cve` | yes | Explain a CVE or vulnerability |
 | `GET` | `/api/reports` | yes | List stored reports (paginated) |
 | `GET` | `/api/reports/{id}` | yes | Fetch one stored report with its content |
 | `GET` | `/api/stats` | yes | Agent and memory statistics |
-| `POST` | `/api/export` | yes | Export the most recent report |
+| `POST` | `/api/export` | yes | Export a stored report as Markdown, HTML or PDF |
+| `GET` | `/api/exports` | yes | List exported report files |
+| `GET` | `/api/exports/{filename}` | yes | Download an exported report file |
 
 ## Endpoints
 
@@ -180,11 +188,7 @@ Liveness probe. Always returns `200` when the process is able to serve
 requests, whether or not Ollama is reachable.
 
 ```json
-{
-  "status": "ok",
-  "model": "llama3",
-  "memory": true
-}
+{"status": "ok"}
 ```
 
 ### `GET /ready`
@@ -195,7 +199,6 @@ and `503` otherwise.
 ```json
 {
   "status": "ready",
-  "model": "llama3",
   "uptime_seconds": 128.42,
   "auth_required": true
 }
@@ -206,7 +209,7 @@ and `503` otherwise.
 ```json
 {
   "name": "bastron",
-  "version": "1.2.0",
+  "version": "1.0.1",
   "auth_required": false
 }
 ```
@@ -273,7 +276,9 @@ curl -s -X POST http://127.0.0.1:8000/api/chat \
 ### `POST /api/analyze-log`
 
 Accepts a multipart upload with a single `file` field. The file is analysed as
-text; it is never executed.
+text; it is never executed. The response includes the human-readable report
+plus structured `findings` and a severity `summary` whenever the analysis tool
+provides them.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/analyze-log \
@@ -282,12 +287,25 @@ curl -s -X POST http://127.0.0.1:8000/api/analyze-log \
 ```
 
 ```json
-{"report": "SECURITY LOG ANALYSIS REPORT\n..."}
+{
+  "report": "SECURITY LOG ANALYSIS REPORT\n...",
+  "findings": [
+    {
+      "severity": "HIGH",
+      "rule": "ssh-brute-force",
+      "file": "(raw input)",
+      "line": 1,
+      "message": "SSH Brute Force: ..."
+    }
+  ],
+  "summary": {"total": 1, "max_severity": "HIGH", "by_severity": {"HIGH": 1}}
+}
 ```
 
 ### `POST /api/review-code`
 
-Same multipart contract as `/api/analyze-log`.
+Same multipart contract as `/api/analyze-log`. Returns the review report plus
+`findings` and `summary` when the code reviewer returns structured findings.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/review-code \
@@ -296,7 +314,31 @@ curl -s -X POST http://127.0.0.1:8000/api/review-code \
 ```
 
 ```json
-{"report": "CODE REVIEW REPORT\n..."}
+{"report": "CODE REVIEW REPORT\n...", "findings": [], "summary": {"total": 0}}
+```
+
+### Structured analysis endpoints
+
+Each of these routes accepts the same multipart `file` upload as
+`/api/analyze-log` (limit `BASTRON_MAX_UPLOAD_BYTES`) and returns `report`,
+`findings` and `summary`. `POST /api/password` instead accepts JSON
+`{"password": "..."}`; the value is evaluated locally, never logged, and never
+stored.
+
+| Route | File / body | Notes |
+|-------|-------------|-------|
+| `POST /api/refactor` | source file upload | Maintainability suggestions as findings |
+| `POST /api/sast` | source file upload | Bandit/Semgrep when installed, built-in patterns otherwise; scanned in a temporary directory |
+| `POST /api/deps` | dependency manifest upload (`requirements.txt`, `package.json`, lockfile) | Audited in a temporary directory |
+| `POST /api/pcap` | tshark/Wireshark text export upload | Operates on text exports, not binary captures |
+| `POST /api/nmap` | nmap text output upload | Port risk findings |
+| `POST /api/password` | `{"password": "..."}` | Returns `rating`, `score`, `length`, `entropy`, `findings` and `report` |
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/password \
+  -H "Authorization: Bearer $BASTRON_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"password": "correct horse battery staple"}'
 ```
 
 ### `POST /api/cve`
@@ -333,7 +375,7 @@ curl -s -X POST http://127.0.0.1:8000/api/cve \
       "id": 1,
       "type": "log_analysis",
       "title": "Security Log Analysis Report",
-      "created_at": "2026-11-30T10:15:00"
+      "timestamp": "2026-11-30T10:15:00"
     }
   ],
   "total": 3,
@@ -373,29 +415,60 @@ memory is disabled or the report does not exist.
 
 ### `POST /api/export`
 
-Exports the most recent stored report.
+Exports a stored report. It defaults to the most recent report when
+`report_id` is omitted.
 
 | Body field | Default | Values |
 |------------|---------|--------|
 | `format` | `md` | `md`, `html`, `pdf` |
-| `title` | `Security Report` | any string |
+| `report_id` | latest | integer report id from `GET /api/reports` |
+| `title` | report title or type | any string |
 
 ```bash
 curl -s -X POST "http://127.0.0.1:8000/api/export" \
   -H "Authorization: Bearer $BASTRON_API_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"format": "pdf", "title": "Weekly Report"}'
+  -d '{"format": "pdf", "title": "Weekly Report", "report_id": 3}'
 ```
 
 ```json
-{"path": "/app/reports/report_20261130_101500.pdf", "format": "pdf"}
+{
+  "format": "pdf",
+  "filename": "log_analysis-20261229-101500.pdf",
+  "size": 48211,
+  "download_url": "/api/exports/log_analysis-20261229-101500.pdf"
+}
 ```
 
-The export parameters are supplied in a JSON body rather than the query
-string, so they do not end up in proxy access logs.
+The response contains only a safe basename and a download URL; server paths
+are never exposed. The export parameters are supplied in a JSON body rather
+than the query string, so they do not end up in proxy access logs. Returns
+`400` when memory is disabled or the format is unsupported, and `404` when
+no report or the requested report does not exist.
 
-Returns `400` when memory is disabled and `404` when no report has been
-stored yet.
+### `GET /api/exports`
+
+Lists exported report files in the configured reports directory.
+
+```json
+{
+  "exports": [
+    {
+      "name": "log_analysis-20261229-101500.pdf",
+      "size": 48211,
+      "modified": "2026-12-29T10:15:00",
+      "download_url": "/api/exports/log_analysis-20261229-101500.pdf"
+    }
+  ]
+}
+```
+
+### `GET /api/exports/{filename}`
+
+Downloads one previously exported report. The filename must be a plain
+basename that exists directly inside the reports directory; path traversal
+attempts are rejected. Markdown, HTML and PDF are served with their matching
+content types and a `Content-Disposition` attachment header.
 
 ## Example Session
 

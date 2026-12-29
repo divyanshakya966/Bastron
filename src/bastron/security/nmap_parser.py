@@ -53,13 +53,50 @@ class NmapParser:
 
         return self._build_report(target, open_ports, os_info, risk_analysis)
 
+    def parse_findings(self, raw_output: str | None = None, file_path: str | None = None) -> dict:
+        """Return structured port risk findings for an nmap scan."""
+        source = file_path or "(raw input)"
+        if file_path:
+            try:
+                with open(file_path, errors="replace") as handle:
+                    raw_output = handle.read()
+            except OSError as error:
+                return {"target": source, "findings": [], "error": f"Error reading nmap file: {error}"}
+        if not raw_output:
+            return {"target": source, "findings": [], "error": "No nmap output provided."}
+
+        target = self._extract_target(raw_output)
+        ports = self._extract_ports(raw_output)
+        risks = self._analyze_risks(ports)
+        findings = [
+            {
+                "severity": risk["severity"] if risk["severity"] != "UNKNOWN" else "INFO",
+                "rule": f"nmap-port-{risk['port']}",
+                "file": source,
+                "line": 0,
+                "message": f"Port {risk['port']} ({risk['service']}): {risk['note']}",
+                "port": risk["port"],
+                "service": risk["service"],
+            }
+            for risk in risks
+        ]
+        return {
+            "target": target,
+            "host": target,
+            "findings": findings,
+            "open_ports": [port for port in ports if port["state"] == "open"],
+            "error": None,
+        }
+
     def _extract_target(self, text: str) -> str:
         match = re.search(r"Nmap scan report for (.+)", text)
         return match.group(1).strip() if match else "Unknown target"
 
     def _extract_ports(self, text: str) -> list[dict]:
         ports = []
-        pattern = re.compile(r"(\d+)/(tcp|udp)\s+(open|filtered|closed)\s+(\S+)(?:\s+(.*))?")
+        # Keep the optional version on the same line; ``\s`` also matches a
+        # newline and would otherwise swallow the next port row as a version.
+        pattern = re.compile(r"(\d+)/(tcp|udp)\s+(open|filtered|closed)\s+(\S+)(?:[ \t]+([^\r\n]+))?")
         for match in pattern.finditer(text):
             port_num = int(match.group(1))
             ports.append(

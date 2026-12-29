@@ -117,6 +117,7 @@ class AgentBrain:
         confirm_callback: Callable[[str], bool] | None = None,
         knowledge_base=None,
         config=None,
+        check_ollama: bool = True,
     ):
         self.config = config or get_config()
         self.model = model or self.config.model
@@ -133,7 +134,10 @@ class AgentBrain:
             self._call_llm,
             {"code": self.llm_for("code"), "security": self.llm_for("security")},
         )
-        self._check_ollama()
+        self._ollama_checked = False
+        if check_ollama:
+            self._check_ollama()
+            self._ollama_checked = True
 
     def model_for(self, role: str = "default") -> str:
         """Return the model assigned to a task role."""
@@ -175,8 +179,10 @@ class AgentBrain:
         """Verify Ollama is running and model is available.
 
         The diagnostics go to stderr so that the machine-readable output of
-        the one-shot modes stays parseable on stdout.
+        the one-shot modes stays parseable on stdout. Interactive sessions
+        defer this check until a model is actually needed.
         """
+        self._ollama_checked = True
         try:
             import requests
 
@@ -454,6 +460,8 @@ class AgentBrain:
 
     def chat(self, user_message: str) -> str:
         """Process a user message and return the agent's response."""
+        if not self._ollama_checked:
+            self._check_ollama()
         if self.memory:
             self.memory.save_message("user", user_message)
 

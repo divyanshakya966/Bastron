@@ -3,8 +3,8 @@ services:
     build:
       context: .
       args:
-        APP_VERSION: "1.2.0"
-    image: ghcr.io/divyanshakya966/bastron:1.2.0
+        APP_VERSION: "1.0.1"
+    image: ghcr.io/divyanshakya966/bastron:1.0.1
     container_name: bastron
     restart: unless-stopped
     ports:
@@ -18,7 +18,7 @@ services:
       BASTRON_API_TOKEN: "${BASTRON_API_TOKEN:?set BASTRON_API_TOKEN in your .env file}"
       BASTRON_MAX_UPLOAD_BYTES: "5242880"
       BASTRON_RATE_LIMIT_PER_MINUTE: "60"
-      LOG_LEVEL: "INFO"
+      BASTRON_LOG_LEVEL: "INFO"
       BASTRON_LOG_FORMAT: "json"
       OLLAMA_HOST: "http://host.docker.internal:11434"
     volumes:

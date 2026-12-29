@@ -23,7 +23,7 @@ BASTRON_REPORTS_DIR=/var/lib/bastron/reports
 # Logging.
 BASTRON_LOG_FORMAT=json
 BASTRON_LOG_FILE=/var/log/bastron/bastron.log
-LOG_LEVEL=INFO
+BASTRON_LOG_LEVEL=INFO
 
 # Model and inference.
 BASTRON_MODEL=llama3
