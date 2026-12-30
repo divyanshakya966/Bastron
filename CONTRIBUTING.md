@@ -44,25 +44,30 @@ pre-commit install
 
 `pyproject.toml` is the single source of dependency truth. The extras are
 `web` (dashboard), `sast` (Bandit and Semgrep), `audit` (pip-audit),
-`vector` (faiss-cpu and chromadb) and `all`.
+`vector` (faiss-cpu; ChromaDB is detected if installed but is not listed in an
+extra), `dev` (test and lint tooling) and `all` (`web`, `sast` and `audit`;
+it does not include `vector` or `dev`).
 
-Python 3.10 or newer is required. The CI matrix covers 3.10 to 3.15 on Linux,
-macOS and Windows.
+Python 3.10 or newer is required. CI runs the test suite on Ubuntu with Python
+3.10, 3.11, 3.12, 3.13 and 3.15, and on macOS and Windows with Python 3.12.
 
 ## Running the Checks
 
 ```bash
 pytest tests/ -v                                        # tests
 pytest tests/ --cov=src/bastron --cov-report=term-missing
-pytest tests/ --cov=src/bastron --cov-fail-under=70   # the CI gate
+pytest tests/ --cov=src/bastron --cov-fail-under=65   # the CI gate
 ruff check .                                            # lint
 black --check --line-length 120 src tests main.py        # format
 mypy                                                   # type check
 pre-commit run --all-files
 ```
 
-All four must pass before a pull request is merged. The pipeline runs the same
-checks plus a security scan, a container build and an end-to-end smoke test.
+All of these checks must pass before a pull request is merged. CI installs
+`ruff`, `mypy` and `black` explicitly and runs the same checks plus security
+scans, package builds, a container build and an end-to-end smoke test.
+`pre-commit` is not included in the `dev` extra; install it separately if you
+want to run the hooks locally.
 
 ## Code Standards
 
@@ -102,7 +107,7 @@ merged.
 
 ## Adding a Tool
 
-1. Implement the analysis logic in `src/bastron/security/` or `src/bastron/dev/`.
+1. Implement the analysis logic in `src/bastron/security/`, `src/bastron/dev/` or `src/bastron/agent/`.
 2. Write a class with a clear public method.
 3. Register the instance in `ToolController.__init__` in `src/bastron/agent/tools.py`.
 4. Add the dispatch entry in `ToolController._dispatch`.
@@ -152,7 +157,7 @@ the motivation in the body when the reason is not obvious from the diff.
 - [ ] `pytest`, `ruff check .`, `black --check`, `mypy` and `pre-commit run --all-files` pass.
 - [ ] Coverage does not fall below 65 percent.
 - [ ] Documentation in `README.md` and `docs/` is updated.
-- [ ] `CHANGELOG.md` has an entry under the unreleased section.
+- [ ] User-visible changes are recorded in `CHANGELOG.md` under the current release section.
 - [ ] No secrets, tokens or real incident data are included.
 
 ## Review Process

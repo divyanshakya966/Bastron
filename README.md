@@ -35,8 +35,8 @@
 ## Overview
 
 Bastron routes natural-language requests from a terminal or an HTTP client
-to a fixed catalogue of security and development tools, and records every action
-it performs so the work can be audited afterwards.
+to a fixed catalogue of security and development tools, and records the tool
+actions served through its agent layer so the work can be audited afterwards.
 
 The design constraints are deliberate:
 
@@ -44,10 +44,11 @@ The design constraints are deliberate:
   provider is contacted.
 - **No arbitrary code execution.** The model can request one of a fixed set of
   tools. Its arguments are data, never code.
-- **Auditable.** Every tool invocation is written to SQLite with its
-  parameters and result.
+- **Auditable.** Tool actions routed through the agent layer are written to
+  SQLite with redacted parameters, approval state, status and a timestamp.
 - **Small dependency surface.** The core agent needs only `requests` and
-  `rich`. Every heavier tool is an optional extra with a built-in fallback.
+  `rich`. Heavier integrations are optional extras with built-in fallbacks
+  where applicable.
 
 ## Capabilities
 
@@ -67,7 +68,7 @@ The design constraints are deliberate:
 
 - Python 3.10 or newer
 - [Ollama](https://ollama.com) running locally, with at least one model pulled
-  (optional: the one-shot modes work without a model)
+  (optional: most one-shot modes work without a model)
 
 ### Installation
 
@@ -120,15 +121,16 @@ docker pull ghcr.io/divyanshakya966/bastron:latest
 ```
 
 Both package formats install the same `bastron` command, the bash and zsh
-completion scripts, a hardened systemd unit and an environment file. The
-dashboard runtime is an optional companion package, `bastron-web`.
+completion scripts and a hardened systemd unit. The unit reads
+`/etc/default/bastron` (shipped by the Debian package) and
+`/etc/sysconfig/bastron` (shipped by the RPM package); the dashboard runtime is
+an optional companion package, `bastron-web`.
 
 Verify:
 
 ```bash
 bastron --version
-bastron --analyze-log /var/log/auth.log
-python -m pytest tests/ -q
+bastron --show-config
 ```
 
 ### Command summary
@@ -144,15 +146,17 @@ python -m pytest tests/ -q
 | `bastron --pcap <file>` | Analyse a tshark/Wireshark text export |
 | `bastron --refactor <file>` | Suggest refactoring steps |
 | `bastron --check-password` | Check a password read securely from stdin |
-| `bastron --cve <CVE-ID> [--live] [--llm]` | Explain a vulnerability with live API and LLM processing |
+| `bastron --cve <CVE-ID> [--live] [--llm]` | Explain a vulnerability, optionally with live API data and local model processing |
 | `bastron --cve-search <keyword>` | Search vulnerabilities by keyword |
 | `bastron --cve-recent <days>` | Show recent vulnerabilities |
 | `bastron --serve` | Local web dashboard |
 | `bastron --show-config` | Print the resolved configuration, secrets masked |
 | `bastron --version` | Print the version |
 
-Scan and analysis modes support `--json`, `--sarif`, `--output FILE` and
-`--fail-on SEVERITY` for CI gates. Run `bastron --help` for the full list.
+The scan and analysis actions that produce machine-readable findings
+(`--analyze-log`, `--review-code`, `--refactor`, `--pcap`, `--nmap`, `--deps`,
+`--sast` and `--check-password`) support `--json`, `--sarif`, `--output FILE`
+and `--fail-on SEVERITY` for CI gates. Run `bastron --help` for the full list.
 
 ## Usage
 
@@ -213,8 +217,10 @@ Type `help` inside the session for the command list.
 
 ### One-shot modes
 
-These bypass the model entirely, so they are deterministic and suitable for
-scripting and CI.
+Most one-shot modes bypass the model entirely, so they are deterministic and
+suitable for scripting and CI. The exception is `--cve --llm`, which asks the
+local model to process fetched vulnerability data; `--cve` without `--llm` and
+the other one-shot modes do not call a model.
 
 ```bash
 bastron --analyze-log /var/log/auth.log
@@ -248,7 +254,7 @@ You: What are the risks of leaving port 445 open?
 ### Web dashboard
 
 ```bash
-pip install fastapi uvicorn python-multipart
+pip install "bastron[web]"                            # or: pip install -e ".[web]" from a checkout
 export BASTRON_API_TOKEN="$(openssl rand -hex 32)"   # optional on localhost
 bastron --serve
 ```
@@ -300,8 +306,10 @@ Implemented controls:
   third-party assets.
 - Generic error responses; stack traces are logged, never returned.
 - The interactive API documentation is disabled in production builds.
-- An audit trail of every tool invocation, with redacted parameters, the
-  approval state, structured JSON logs and request identifiers.
+- An audit trail of tool calls routed through the agent layer, with redacted
+  parameters, approval state, status and timestamps, plus structured JSON logs
+  and request identifiers. The audit table does not store tool results, and
+  direct one-shot scanner paths (including `--json`/`--sarif` scans) bypass it.
 - Outbound vulnerability lookups are opt-in per request.
 
 The full analysis, including accepted risks, is in
@@ -327,14 +335,16 @@ Proceed? [y/N]
 
 ## Configuration
 
-Every setting is environment-driven. The full reference is in
+Settings are resolved from built-in defaults, an optional local configuration
+file, environment variables and command-line flags, in increasing order of
+precedence. The full reference is in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `BASTRON_MODEL` | `llama3` | Model passed to Ollama |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama base URL |
-| `BASTRON_DATA_DIR` | `<project>/data` | SQLite database and vector index |
+| `BASTRON_DATA_DIR` | `<project>/data` in a checkout; `~/.local/share/bastron` installed (`$XDG_DATA_HOME/bastron` if set) | SQLite database, vector index and dashboard state |
 | `BASTRON_REPORTS_DIR` | `<cwd>/reports` | Exported reports |
 | `BASTRON_API_TOKEN` | unset | Enables bearer-token authentication |
 | `BASTRON_HOST` / `BASTRON_PORT` | `127.0.0.1` / `8000` | Dashboard bind address |
@@ -411,21 +421,29 @@ export BASTRON_HTTP_TIMEOUT=30
 export BASTRON_HTTP_CACHE_TTL=3600
 ```
 
-With API keys configured, the `cve` command with `--live` will automatically query
-all available sources and merge the results. Add `--llm` to have the local model
-process and summarize the fetched data.
+With `--live`, the `cve` command queries the available public sources and merges
+their results, falling back across NVD, OSV, GitHub Advisory and CIRCL when a
+source is unavailable. API keys raise rate limits or enable authenticated
+access; they are not required. Add `--llm` to have the local model process and
+summarize the fetched data. Set `BASTRON_ONLINE_MODE=false` to disable outbound
+lookups entirely.
 
 ### Optional extras
 
 ```bash
-pip install fastapi uvicorn python-multipart httpx   # dashboard (httpx = test client)
-pip install bandit semgrep pip-audit                 # SAST and dependency auditing
-pip install faiss-cpu chromadb                       # vector memory backends
+pip install "bastron[web]"     # dashboard: FastAPI, uvicorn, python-multipart
+pip install "bastron[sast]"    # SAST: Bandit and Semgrep
+pip install "bastron[audit]"   # dependency auditing: pip-audit
+pip install "bastron[vector]"  # FAISS vector backend (faiss-cpu)
+pip install "bastron[all]"     # web, sast and audit
 ```
 
-Each extra degrades gracefully: without `faiss` the built-in vector store is
-used, without `bandit` or `semgrep` the built-in pattern scanner runs, and
-without `pip-audit` a bundled advisory database is used.
+From a checkout, use `pip install -e ".[web]"` and so on. The `all` extra
+combines `web`, `sast` and `audit`; it does not include `vector` or `dev`.
+ChromaDB is detected automatically when installed but is not covered by an
+extra. Each extra degrades gracefully: without `faiss` the built-in vector
+store is used, without `bandit` or `semgrep` the built-in pattern scanner runs,
+and without `pip-audit` a bundled advisory database is used.
 
 ### Model selection
 
@@ -458,16 +476,21 @@ prompt change is required.
 
 | Backend | Selected when | Notes |
 |---------|---------------|-------|
-| `faiss` | `faiss-cpu` installed | Dense vectors, fastest |
+| `faiss` | `faiss-cpu` installed | 256-dimension hashed bag-of-words vectors, fastest |
 | `chroma` | `chromadb` installed | Persistent collection |
-| `builtin` | always available | Cosine similarity in pure Python, no dependencies |
+| `builtin` | always available | TF-IDF token cosine in pure Python, no dependencies |
 
 Force one with `VectorMemory(backend="faiss")`.
 
 ## CI and machine-readable output
 
-Every one-shot scan can emit JSON or SARIF on stdout and set a meaningful
-exit code, so it can be dropped straight into a pipeline.
+The scan and analysis actions in the machine-readable set (`--analyze-log`,
+`--review-code`, `--refactor`, `--pcap`, `--nmap`, `--deps`, `--sast` and
+`--check-password`) can emit JSON or SARIF on stdout and set a meaningful exit
+code, so they can be dropped straight into a pipeline. `--json` and `--sarif`
+are mutually exclusive; `--output` and `--fail-on` require one of them, and
+`--fail-on` accepts `critical`, `high`, `medium`, `low` or `info`. Other
+one-shot actions do not support machine-readable output.
 
 ```bash
 bastron --sast src/ --json --fail-on critical     # exit 2 when criticals are found
@@ -477,32 +500,37 @@ bastron --review-code app.py --json > review.json
 
 | Exit code | Meaning |
 |-----------|---------|
-| `0` | Success, no findings at or above the threshold |
-| `1` | Error, the scan could not complete |
+| `0` | Success; no finding met the `--fail-on` threshold (or no threshold was set) |
+| `1` | Error; the action could not complete |
 | `2` | Findings were detected at or above `--fail-on` |
 | `130` | Interrupted by the user |
-| `-1` | The request was not handled |
+| `-1` | The request was not handled by any action |
 
-Human-readable logs always go to stderr, so `--json` output stays parseable
+Logs go to stderr, so `--json` or `--sarif` output on stdout stays parseable
 even when a scan emits progress messages.
 
 ### Use as a GitHub Action
 
 ```yaml
-- uses: divyanshakya966/Bastron/action@v1
+- uses: divyanshakya966/Bastron/action@v1.0.1
   with:
     scan: sast
     path: src/
     fail-on: high
 ```
 
-The action uploads the SARIF report and the JSON findings as build
-artifacts, and fails the job when the threshold is met.
+Pin the action to a release tag such as `@v1.0.1`, or track `@main` if you want
+the latest code. No floating `v1` tag is currently published. With
+`sarif: true` (the default) the action uploads the SARIF results to GitHub code
+scanning; it also always uploads the generated `bastron-results` directory,
+containing the SARIF and JSON findings, as the `bastron-findings` workflow
+artifact and fails the job when the `fail-on` threshold is met.
 
 ## Development and CI
 
 ```bash
 pip install -e ".[dev,web]"
+pip install pre-commit
 pre-commit install
 
 pytest tests/ -v --cov=src/bastron --cov-report=term-missing
@@ -516,9 +544,9 @@ Or use the Makefile targets: `make install-dev`, `make test`, `make lint`,
 
 | Workflow | Purpose |
 |----------|---------|
-| `ci.yml` | Lint, tests on Python 3.10 to 3.15 across Linux, macOS and Windows, end-to-end CLI and dashboard smoke test, container build and Trivy scan |
+| `ci.yml` | Lint, tests on Ubuntu Python 3.10–3.13 and 3.15 plus macOS and Windows Python 3.12, end-to-end CLI and dashboard smoke test, container build and Trivy scan, Debian and RPM package builds |
 | `codeql.yml` | CodeQL analysis for Python, weekly |
-| `security.yml` | Secret scanning, dependency review and audit of the hash-pinned lockfile, filesystem scan, SBOM, Semgrep, OpenSSF Scorecard |
+| `security.yml` | Secret scanning, dependency review and audit of the hash-pinned lockfile, filesystem scan, SBOM, Semgrep, fuzzing smoke check, OpenSSF Scorecard |
 | `container.yml` | Multi-architecture image build, scan, push to GHCR, cosign signing |
 | `release.yml` | Version verification, tests, SBOM, GitHub release, attestation |
 
@@ -588,4 +616,4 @@ MIT. See [LICENSE](LICENSE).
 - [Ollama](https://ollama.com) — local LLM runtime
 - [Rich](https://github.com/Textualize/rich) — terminal formatting
 - [FastAPI](https://fastapi.tiangolo.com) — dashboard framework
-- [NVD](https://nvd.nist.gov) and [CIRCL](https://www.circl.lu) — vulnerability data
+- [NVD](https://nvd.nist.gov), [OSV](https://osv.dev), [GitHub Advisory Database](https://github.com/advisories) and [CIRCL](https://www.circl.lu) — vulnerability data

@@ -78,7 +78,7 @@ Five boundaries matter:
 | Threat | Control |
 |--------|---------|
 | Unauthenticated API access | `BASTRON_API_TOKEN` bearer authentication with constant-time comparison |
-| Token guessed by brute force | 256-bit random tokens, rate limiting, `401` and `403` responses are distinguishable without revealing which factor failed |
+| Token guessed by brute force | 256-bit random tokens, per-client rate limiting, and authentication throttling that returns `429` for 5 minutes after 5 failed attempts |
 | Spoofed client identity | The rate limiter keys on the socket address, not on a client-supplied header |
 | Impersonating the Ollama server | `OLLAMA_HOST` is configured explicitly; no discovery service is contacted |
 
@@ -95,7 +95,7 @@ Five boundaries matter:
 
 | Threat | Control |
 |--------|---------|
-| Untraceable agent actions | Every tool call is written to the `actions` table with parameters, result and timestamp |
+| Untraceable agent actions | Tool calls routed through `AgentBrain.run_tool()` are written to the `actions` table with redacted parameters, approval state, status and timestamp. The table does not store tool results, and direct one-shot scanner paths bypass it |
 | Untraceable HTTP requests | Structured access logs with a request identifier that is also returned to the client |
 | No record of which operator approved a command | The audit trail stores the redacted parameters and a dedicated `approved` column for every action |
 | Approval reused for a different action | Approval tokens are HMAC-signed and bound to the action and target, so a token for one command cannot authorise another |
@@ -107,7 +107,7 @@ Five boundaries matter:
 | Logs and reports exposed through the dashboard | Reports are only reachable through an authenticated route and are not listed without a token |
 | Sensitive paths in error messages | Unhandled errors return a generic message plus a request identifier; stack traces are logged, never returned |
 | Conversation content leaking through the vector index | The index lives in the data directory, which is excluded from version control and should be encrypted at rest |
-| Data leaving the host | No outbound calls except to the configured Ollama host and opt-in CVE lookups |
+| Data leaving the host | No outbound calls from the agent layer except to the configured Ollama host and opt-in CVE lookups (NVD, OSV, GitHub Advisory and CIRCL); optional external scanners may also make their own network requests when invoked |
 | Third-party assets in the dashboard | All CSS and JavaScript are served locally; a strict CSP forbids any external origin |
 
 ### Denial of Service
@@ -183,18 +183,22 @@ because they are less frequently reviewed.
 - Fixed tool dispatch table; unknown tools are rejected.
 - Knowledge-base context fenced, marked untrusted and sanitised.
 - Bearer-token authentication with constant-time comparison.
-- Authentication throttling after repeated failures.
+- Authentication throttling: 5 failed attempts trigger a 5-minute `429`
+  lockout; a successful authentication clears the counter.
 - The dashboard refuses a non-loopback bind without a token.
 - Per-client rate limiting.
 - Upload size cap.
 - Strict Content-Security-Policy and the standard hardening headers.
 - Interactive API documentation disabled.
 - Generic error responses; stack traces only in the logs.
-- Audit trail of every tool invocation with redacted parameters.
+- Audit trail of agent-routed tool calls with redacted parameters, approval
+  state, status and timestamps; direct one-shot scanner paths are not recorded
+  there and results are not stored.
 - Structured logs with request identifiers.
 - Local-only assets, no CDN.
 - Explicit opt-in for outbound vulnerability lookups.
-- Data directory created with mode `0700`, database and reports with `0600`.
+- Data and reports directories created with mode `0700`; the SQLite database
+  and exported report files are written with mode `0600`.
 
 ### Implemented in the pipeline
 
@@ -222,10 +226,11 @@ because they are less frequently reviewed.
 
 | Risk | Rationale |
 |------|-----------|
-| The local LLM can mis-select a tool | Accepted. One-shot modes are deterministic and destructive tools require an explicit approval. |
+| The local LLM can mis-select a tool | Accepted. One-shot modes other than `--cve --llm` do not call the model, and destructive tools require an explicit approval. |
 | Sensitive actions are refused in the web dashboard | Accepted. The dashboard has no interactive prompt, so a sensitive action fails closed rather than running unapproved. Use the CLI for those workflows. |
 | No multi-user isolation | Accepted. The agent is a single-operator tool. Multi-tenancy would require a different architecture. |
 | The audit trail shares a database with the data it describes | Accepted for a local tool. Deployments that require tamper-evident logging should ship the JSON logs to an external collector. |
+| Direct one-shot scans bypass the action audit trail | Accepted. One-shot output can be captured from stdout or `--output`, and machine-readable consumers should retain those artifacts; use the agent or the reports table when an in-database trail is required. |
 | Optional scanner results are heuristic | Accepted. The output is triage input, not a compliance verdict. |
 | The rate limiter is in-process | Accepted. A reverse proxy should enforce limits for shared deployments. |
 | `pip-audit` and `npm audit` may contact the network | Accepted for explicitly invoked audits. The built-in advisory database is used when the tools are unavailable. |

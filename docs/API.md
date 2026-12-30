@@ -53,7 +53,7 @@ terminating reverse proxy before exposing it beyond localhost. See
 Authentication is **optional and disabled by default**, because the dashboard
 is designed to bind to `127.0.0.1` where only the local user can reach it.
 
-Set `BASTRON_API_TOKEN` to require a bearer token on every `/api/*` route:
+Set `BASTRON_API_TOKEN` to require a bearer token on every protected `/api/*` route (everything except `/api/version`):
 
 ```bash
 export BASTRON_API_TOKEN="$(openssl rand -hex 32)"
@@ -71,12 +71,14 @@ Authorization: Bearer <token>
 | No `Authorization` header, or a scheme other than `Bearer` | `401` | `{"detail":"missing bearer token"}` |
 | Token does not match | `403` | `{"detail":"invalid bearer token"}` |
 | Token matches | `200` | normal response |
+| 5 failed attempts from the same client | `429` | `{"detail":"too many authentication failures"}` |
 
 The `401` response includes a `WWW-Authenticate: Bearer` header.
 
 Repeated failures are throttled independently of the general rate limit:
 after 5 failed attempts from the same client the address is blocked for 5
-minutes and further attempts return `403`. A successful authentication
+minutes and further attempts return `429` with
+`{"detail":"too many authentication failures"}`. A successful authentication
 clears the counter.
 
 The dashboard page itself is always served without authentication so the
@@ -87,7 +89,8 @@ service without holding a credential.
 
 ## Rate Limiting
 
-Every authenticated route is limited per client address.
+Every protected `/api/*` route is limited per client address; `/health`,
+`/ready` and `/api/version` are exempt.
 
 | Setting | Environment variable | Default |
 |---------|----------------------|---------|
@@ -165,7 +168,7 @@ operator correlate a client error with a log entry.
 | `POST` | `/api/password` | yes | Score a password locally without storing it |
 | `POST` | `/api/cve` | yes | Explain a CVE or vulnerability |
 | `GET` | `/api/reports` | yes | List stored reports (paginated) |
-| `GET` | `/api/reports/{id}` | yes | Fetch one stored report with its content |
+| `GET` | `/api/reports/{report_id}` | yes | Fetch one stored report with its content |
 | `GET` | `/api/stats` | yes | Agent and memory statistics |
 | `POST` | `/api/export` | yes | Export a stored report as Markdown, HTML or PDF |
 | `GET` | `/api/exports` | yes | List exported report files |
@@ -193,8 +196,9 @@ requests, whether or not Ollama is reachable.
 
 ### `GET /ready`
 
-Readiness probe for orchestrators. Returns `200` when the agent is configured
-and `503` otherwise.
+Readiness probe for orchestrators. Returns `200` when the agent has a
+non-empty configured model name (`bool(brain.model)`) and `503` otherwise. It
+is a configuration check, not a live Ollama probe.
 
 ```json
 {
@@ -349,9 +353,14 @@ Request:
 {"cve": "CVE-2021-44228", "live": true}
 ```
 
-`live` is optional and defaults to `false`. When it is `true`, the agent
-queries the NVD and CIRCL APIs in addition to the local knowledge base. This is
-the only route that can cause an outbound request to a third party.
+`live` is optional and defaults to `false`. When it is `true` (and online mode
+is enabled), the agent queries the available NVD, OSV, GitHub Advisory and
+CIRCL sources in addition to the local knowledge base and merges the results.
+Besides the configured Ollama service used by `/api/chat`, this is the explicit
+live-lookup route; `/api/chat` can route the same vulnerability tool (including
+with `live`) when the model chooses it, and optional external scanners invoked
+by `/api/deps` and `/api/sast` may also contact the network when those tools
+are installed.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/cve \
@@ -386,11 +395,11 @@ curl -s -X POST http://127.0.0.1:8000/api/cve \
 
 The report bodies are omitted by default so a single request cannot return the
 entire history. Use `include_content=true`, or fetch one report with
-`GET /api/reports/{id}`, to read the content of a specific report.
+`GET /api/reports/{report_id}`, to read the content of a specific report.
 
 Returns an empty list when memory is disabled.
 
-### `GET /api/reports/{id}`
+### `GET /api/reports/{report_id}`
 
 Returns one stored report including its `content`. Responds with `404` when
 memory is disabled or the report does not exist.
@@ -465,10 +474,13 @@ Lists exported report files in the configured reports directory.
 
 ### `GET /api/exports/{filename}`
 
-Downloads one previously exported report. The filename must be a plain
-basename that exists directly inside the reports directory; path traversal
-attempts are rejected. Markdown, HTML and PDF are served with their matching
-content types and a `Content-Disposition` attachment header.
+Downloads one previously exported report. The API validates that the filename
+is a plain basename (rejecting empty names, `.`, `..` and path separators with
+`400 {"detail":"invalid filename"}`), then serves it only when the name is
+returned by `ReportExporter.list_reports()`. It does not construct a path
+directly from the request; unknown names return
+`404 {"detail":"export not found"}`. Markdown, HTML and PDF are served with
+their matching content types and a `Content-Disposition` attachment header.
 
 ## Example Session
 

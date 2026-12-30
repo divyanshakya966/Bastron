@@ -57,8 +57,8 @@ pip install -e ".[web]"
 # Optional extras
 pip install -e ".[sast]"        # Bandit and Semgrep
 pip install -e ".[audit]"       # pip-audit
-pip install -e ".[vector]"      # faiss-cpu and chromadb
-pip install -e ".[all]"         # everything except the development tooling
+pip install -e ".[vector]"      # faiss-cpu (ChromaDB is detected if installed manually)
+pip install -e ".[all]"         # web, sast and audit (does not include vector or dev)
 
 ollama pull llama3
 bastron
@@ -72,9 +72,11 @@ environment.
 ## System Packages
 
 Bastron ships native packages for the two major Linux package formats.
-Both install the same `bastron` command, the bash and zsh completion scripts, a
-hardened systemd unit and an environment file, so the tool behaves like the
-other security tools that come with the distribution.
+Both install the same `bastron` command, the bash and zsh completion scripts
+and a hardened systemd unit, so the tool behaves like the other security tools
+that come with the distribution. The unit loads `/etc/default/bastron` and
+`/etc/sysconfig/bastron` when present; the Debian package ships the former and
+the RPM package ships the latter.
 
 | Distribution | Format | Command | Packages |
 |-------------|--------|---------|----------|
@@ -110,8 +112,9 @@ Building the RPM needs `rpm-build` and a Python 3.10 or newer interpreter:
 sudo dnf install rpm-build python3-pip python3-setuptools python3-wheel
 ```
 
-Both builds run the test suite before they assemble the archive, so a
-packaging regression fails the build rather than the install.
+Both packaging rules include a test step: Debian runs `pytest` during the
+package build, and RPM runs `pytest` in `%check` when pytest is available. A
+packaging regression therefore fails the build rather than the install.
 
 ### Installing on Kali Linux, Debian and Ubuntu
 
@@ -137,9 +140,9 @@ Python modules, and provides the `bastron` command itself.
 
 ### Running the dashboard as a service
 
-Both packages install the `bastron` systemd unit and an environment file.
-Debian reads the environment from `/etc/default/bastron`, Fedora and RHEL
-from `/etc/sysconfig/bastron`.
+Both packages install the `bastron` systemd unit. The unit loads
+`/etc/default/bastron` and `/etc/sysconfig/bastron` if they exist; the Debian
+package installs the former and the RPM package installs the latter.
 
 ```bash
 sudo systemctl daemon-reload
@@ -147,15 +150,18 @@ sudo systemctl enable --now bastron
 sudo journalctl -u bastron -f
 ```
 
-The unit creates the `bastron` service account, keeps the state in
-`/var/lib/bastron`, writes the log to `/var/log/bastron/bastron.log` and refuses to
-start the dashboard on a non-loopback address without a token.
+The unit runs as the `bastron` user and group. The RPM `%pre` scriptlet creates
+that account; the Debian package does not, so on Debian installs create a
+system user and group named `bastron` before starting the service. The unit
+keeps state in `/var/lib/bastron`, writes its log to
+`/var/log/bastron/bastron.log`, and the dashboard refuses to bind to a
+non-loopback address without a token.
 
 Verify the installation:
 
 ```bash
 bastron --version
-bastron --analyze-log /var/log/auth.log
+bastron --show-config
 ```
 
 ## Container Deployment
@@ -216,7 +222,7 @@ any token in it out of the image.
 | `1.0.1` | The released image, immutable |
 | `1.0` | The latest patch of the `1.0` series |
 | `latest` | The latest release |
-| `master` | The latest build of the default branch |
+| `main` | The latest build of the default branch |
 
 Pull a released image by its full version and pin it in production:
 
@@ -291,6 +297,11 @@ Points to check:
 
 ## Systemd Service
 
+The Debian and RPM packages ship a unit that runs `/usr/bin/bastron --serve`
+with state under `/var/lib/bastron`. For a manual virtualenv installation, an
+example unit is below; create the `bastron` system user and group first if you
+use it.
+
 ```ini
 # /etc/systemd/system/bastron.service
 [Unit]
@@ -310,7 +321,7 @@ Environment=BASTRON_DATA_DIR=/var/lib/bastron
 Environment=BASTRON_REPORTS_DIR=/var/lib/bastron/reports
 Environment=BASTRON_LOG_FORMAT=json
 Environment=BASTRON_LOG_FILE=/var/log/bastron/bastron.log
-ExecStart=/opt/bastron/venv/bin/python /opt/bastron/main.py --serve
+ExecStart=/opt/bastron/venv/bin/bastron --serve
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -340,23 +351,38 @@ Before exposing the dashboard beyond localhost:
 - [ ] The container runs as a non-root user with a read-only root filesystem.
 - [ ] `BASTRON_MAX_UPLOAD_BYTES` matches the proxy body limit.
 - [ ] Rate limiting is enforced in the proxy as well as in the application.
-- [ ] `data/` and `reports/` are on encrypted volumes with restricted permissions.
+- [ ] The configured data and reports directories are on encrypted volumes with restricted permissions.
 - [ ] The Ollama endpoint is not exposed to untrusted networks.
 - [ ] Live CVE lookups are disabled where outbound traffic is not permitted.
 
 ## Upgrades
 
+For a source checkout:
+
 ```bash
 git pull --ff-only
 source venv/bin/activate
-pip install --upgrade bastron
-python -m pytest tests/ -q
+pip install -e ".[web]"          # add any other extras you use, e.g. ".[web,sast,audit]"
+```
+
+For a PyPI installation:
+
+```bash
+pip install --upgrade "bastron[web]"   # or plain "bastron" / your chosen extras
+```
+
+Then restart a managed service:
+
+```bash
 sudo systemctl restart bastron
 ```
 
-The SQLite schema is created with `CREATE TABLE IF NOT EXISTS`, so an upgrade
-does not require a migration step for existing installations. Back up
-`data/memory.db` before a major upgrade anyway.
+The SQLite schema is created with `CREATE TABLE IF NOT EXISTS` and applies
+small additive migrations on startup, so an upgrade does not require a manual
+schema step. Back up `memory.db` before a major upgrade anyway; the default
+path is `~/.local/share/bastron/memory.db` for an installed package,
+`<project>/data/memory.db` in a checkout, and `/var/lib/bastron/memory.db`
+for the packaged service.
 
 Container upgrades:
 
@@ -367,15 +393,35 @@ docker compose up -d
 
 ## Uninstall
 
+For the Debian package:
+
 ```bash
 sudo systemctl stop bastron
 sudo systemctl disable bastron
-rm /etc/systemd/system/bastron.service
-sudo systemctl daemon-reload
+sudo apt remove bastron python3-bastron bastron-web
+sudo rm -rf /var/lib/bastron /var/log/bastron
+```
 
+For the RPM package:
+
+```bash
+sudo systemctl stop bastron
+sudo systemctl disable bastron
+sudo dnf remove bastron bastron-web python3-bastron
+sudo rm -rf /var/lib/bastron /var/log/bastron
+```
+
+For a manual virtualenv installation:
+
+```bash
+sudo systemctl stop bastron
+sudo systemctl disable bastron
+sudo rm /etc/systemd/system/bastron.service
+sudo systemctl daemon-reload
 rm -rf /opt/bastron
 sudo rm -rf /var/lib/bastron /var/log/bastron
 ```
 
-Remove the container volumes separately if the stored conversations should not
-be retained.
+For a pip installation, run `pip uninstall bastron` and remove your data
+directory (`~/.local/share/bastron` by default). Remove container volumes
+separately if the stored conversations should not be retained.

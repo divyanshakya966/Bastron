@@ -17,7 +17,7 @@ Fixes #(issue number)
 - [ ] My code follows the project style guidelines
 - [ ] I have added/updated docstrings
 - [ ] I have added tests that prove my fix/feature works
-- [ ] All existing tests pass (`pytest tests/ -v`)
+- [ ] All existing tests pass (`pip install -e ".[dev]"` then `pytest tests/ -v`)
 - [ ] I have updated the README if needed
 - [ ] No hardcoded secrets or credentials
 - [ ] No dangerous shell execution patterns
@@ -26,7 +26,7 @@ Fixes #(issue number)
 
 Steps to test this change:
 
-1. `python main.py`
+1. `bastron` (or `python main.py` from a source checkout)
 2. Type `...`
 3. Verify `...`
 

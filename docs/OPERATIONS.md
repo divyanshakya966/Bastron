@@ -28,8 +28,8 @@ Type `help` for the command list. `exit` ends the session.
 
 ### One-shot analysis
 
-One-shot modes do not involve the LLM. They are deterministic, fast and
-suitable for scripting:
+One-shot modes other than `--cve --llm` do not involve the LLM. They are
+deterministic, fast and suitable for scripting:
 
 ```bash
 bastron --analyze-log /var/log/auth.log
@@ -71,12 +71,14 @@ reachable URL. Background logs go to `<data_dir>/logs/dashboard.log`.
 | Interactive session ended normally | `0` |
 | Findings detected at or above `--fail-on` | `2` |
 | Optional dependency missing for `--serve` | `1` |
-| Unhandled error | `1` |
-| The request was not handled by any tool | `-1` |
+| Error, including an unhandled error or an action that could not complete | `1` |
+| No action selected (internal sentinel; the interactive CLI then starts) | `-1` |
 | Interrupted with `Ctrl-C` | `130` |
 
-The exit codes are stable, so a pipeline can distinguish a clean scan from a
-failed one:
+`--fail-on` requires `--json` or `--sarif`, and those machine-readable flags
+are accepted only by the scan/analysis actions that emit findings. The exit
+codes are stable, so a pipeline can distinguish a clean scan from a failed
+one:
 
 ```bash
 bastron --sast src/ --json --fail-on high
@@ -92,15 +94,17 @@ esac
 The agent emits structured logs to stderr for one-shot commands and the
 dashboard, and to `BASTRON_LOG_FILE` when configured. Interactive sessions are
 quiet by default: no log output is printed to the terminal and records go to
-the configured log file (use `--verbose` to enable debug console output). In
-JSON mode each line is a self-contained object, which means a container
-runtime, `journald` or a log collector can ingest the output without a parser.
+the configured log file. In an interactive session, `--verbose` enables
+console diagnostics in text format at DEBUG level; the log file continues to
+follow `log_format` and `log_level`. In JSON mode each line is a self-contained
+object, which means a container runtime, `journald` or a log collector can
+ingest the output without a parser.
 
 ### Log events
 
 | `event` | Emitted by | Meaning |
 |---------|------------|---------|
-| `startup` | `main.py` | The agent process started |
+| `startup` | `src/bastron/cli.py` | The agent process started |
 | `request` | `src/bastron/web/app.py` | One HTTP request was served |
 | `request_error` | `src/bastron/web/app.py` | An unhandled error occurred while serving a request |
 
@@ -168,19 +172,36 @@ are reachable without authentication.
 
 ### What to back up
 
+Use the configured `BASTRON_DATA_DIR` and `BASTRON_REPORTS_DIR`. Defaults are
+`~/.local/share/bastron` (or `$XDG_DATA_HOME/bastron`) for an installed
+package, `<project>/data` in a source checkout, and `/var/lib/bastron` for the
+packaged systemd service. Reports default to `<cwd>/reports`, or
+`/var/lib/bastron/reports` for the packaged service.
+
 | Path | Contents | Required |
 |------|----------|----------|
-| `data/memory.db` | Conversations, reports, notes, action audit trail | yes |
-| `data/vector_index.json` | Vector memory index | optional, regenerable |
-| `reports/` | Exported reports | optional |
+| `$BASTRON_DATA_DIR/memory.db` | Conversations, reports, notes, action audit trail | yes |
+| `$BASTRON_DATA_DIR/vector_index.json` | Vector memory index | optional, regenerable |
+| `$BASTRON_REPORTS_DIR/` | Exported reports | optional |
 
 ### Backup
 
-Stop the agent, or use the SQLite backup command while it runs:
+Stop the agent, or use the SQLite backup command while it runs. Adjust the
+variables for your installation; the packaged service uses
+`/var/lib/bastron` and `/var/lib/bastron/reports`.
+
+```bash
+DATA_DIR="${BASTRON_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bastron}"
+REPORTS_DIR="${BASTRON_REPORTS_DIR:-$PWD/reports}"
+sqlite3 "$DATA_DIR/memory.db" ".backup '/backup/bastron-memory-$(date +%F).db'"
+tar czf "/backup/bastron-reports-$(date +%F).tar.gz" "$REPORTS_DIR"
+```
+
+For the packaged service:
 
 ```bash
 sqlite3 /var/lib/bastron/memory.db ".backup '/backup/bastron-memory-$(date +%F).db'"
-tar czf /backup/bastron-reports-$(date +%F).tar.gz /var/lib/bastron/reports
+tar czf "/backup/bastron-reports-$(date +%F).tar.gz" /var/lib/bastron/reports
 ```
 
 ### Restore
@@ -192,33 +213,35 @@ sudo chown bastron:bastron /var/lib/bastron/memory.db
 sudo systemctl start bastron
 ```
 
-Backups contain conversation content. Encrypt them and restrict access in the
-same way as the live data.
+For a pip installation, restore the backup into your data directory (for
+example `~/.local/share/bastron/memory.db`) instead. Backups contain
+conversation content. Encrypt them and restrict access in the same way as the
+live data.
 
 ## Audit Trail
 
-Every tool invocation is recorded in the `actions` table with its redacted
-parameters, its result and whether it was approved. This is the record to use
-when you need to prove what the agent did.
+Tool calls routed through the agent layer are recorded in the `actions` table
+with the action (tool) name, a short target `detail`, status, timestamp,
+approval flag and redacted parameters. The table does not have a result column
+and does not store tool results; report-producing tools routed through the
+agent save their report content in the `reports` table separately. Direct
+one-shot scanner paths (including `--json`/`--sarif` scans) and the dashboard
+SAST and dependency routes call scanners directly and bypass the `actions`
+audit log.
 
 ```sql
 sqlite3 -header -column /var/lib/bastron/memory.db \
-  "SELECT id, tool_name, created_at FROM actions ORDER BY id DESC LIMIT 20;"
+  "SELECT id, action, detail, status, timestamp, approved FROM actions ORDER BY id DESC LIMIT 20;"
 ```
 
 ```sql
 sqlite3 -header -column /var/lib/bastron/memory.db \
-  "SELECT tool_name, parameters, approved FROM actions WHERE tool_name = 'command_runner';"
+  "SELECT action, detail, status, timestamp, approved, parameters FROM actions WHERE action = 'command_runner' ORDER BY id DESC LIMIT 20;"
 ```
 
 Secret-looking parameters are redacted before they are written, so the trail
-records that a token was supplied without recording the token.
-
-The CLI exposes the same information at a high level:
-
-```bash
-bastron --no-memory   # memory statistics are shown by the `memory` command
-```
+records that a token was supplied without recording the token. Parameter values
+are also truncated at 500 characters.
 
 In an interactive session, `memory` prints the counts per table and `reports`
 lists the stored reports.
@@ -233,25 +256,34 @@ findings on every cycle.
 bastron --monitor /var/log/auth.log --interval 10
 ```
 
+The CLI `--monitor` command uses the log monitor's default console notifier.
 For a system-wide deployment, run it under systemd with a timer, or as a
 supervised container service. The monitor is intentionally simple: it is not a
 replacement for a SIEM collector.
 
 ## Alerting
 
-`src/bastron/agent/alerts.py` supports console, file and webhook channels. The webhook
+`src/bastron/agent/alerts.py` provides `ConsoleNotifier`, `FileNotifier`,
+`WebhookNotifier`, `CompositeNotifier` and `build_notifiers()`. The webhook
 channel posts a JSON payload and is suitable for a chat webhook or an
-automation platform.
+automation platform. Notifier channels are configured programmatically through
+a specification string rather than environment variables:
 
 ```python
-from agent.alerts import AlertManager
+from bastron.agent.alerts import build_notifiers
+from bastron.agent.monitor import LogMonitor
 
-manager = AlertManager()
-manager.notify("auth.log", {"severity": "HIGH", "summary": "SSH brute force"}, channels=["console", "file"])
+notifier = build_notifiers(
+    "console,file:/var/log/bastron/alerts.log,webhook:https://example.invalid/hook"
+)
+monitor = LogMonitor(notifier=notifier)
+monitor.watch(["/var/log/auth.log"], interval=10)
 ```
 
-Channel configuration is environmental. Keep webhook URLs out of the
-repository; provide them through the process environment and rotate them.
+`build_notifiers()` accepts comma-separated `console`, `file:<path>` and
+`webhook:<url>` entries, ignores unrecognised entries, and falls back to the
+console notifier when the specification is empty. Keep webhook URLs out of the
+repository and rotate them as you would any credential.
 
 ## Log Rotation
 
@@ -280,13 +312,14 @@ When `BASTRON_LOG_FILE` is used, rotate with `logrotate`:
 | `Ollama not reachable` at startup | The Ollama server is not running or `OLLAMA_HOST` is wrong | Start Ollama, or check `OLLAMA_HOST` |
 | `Model 'llama3' not found` | The model is not pulled | `ollama pull llama3` |
 | Chat replies with text instead of using a tool | The model produced prose rather than a tool call | Use a one-shot command, or a model with better tool-use ability |
-| Dashboard returns `429` | The client exceeded `BASTRON_RATE_LIMIT_PER_MINUTE` | Wait, or raise the limit |
+| Dashboard returns `429` (`rate limit exceeded`) | The client exceeded `BASTRON_RATE_LIMIT_PER_MINUTE` | Wait, or raise the limit |
+| Dashboard returns `429` (`too many authentication failures`) | Five failed authentication attempts triggered the 5-minute lockout | Wait for the cooldown or restart the service |
 | Dashboard returns `401` | `BASTRON_API_TOKEN` is set and the token was not sent | Send `Authorization: Bearer <token>` |
 | Dashboard returns `403` | The token does not match | Check the token value on the server |
 | Upload returns `413` | The file is larger than `BASTRON_MAX_UPLOAD_BYTES` | Split the file or raise the limit |
 | Export returns `404` | No report has been stored yet | Run an analysis first |
 | Export returns `400` | Memory is disabled (`--no-memory`) | Enable memory |
-| `pip install fastapi uvicorn python-multipart` message | Optional dependencies are missing | Install them |
+| Dashboard dependency message | Optional web dependencies are missing | `pip install "bastron[web]"` (or `pip install -e ".[web]"` from a checkout) |
 | Reports are missing after a restart | `BASTRON_DATA_DIR` changed between runs | Keep the data directory stable |
 
 ## Performance Notes
