@@ -42,8 +42,8 @@ cp config.example.json config.local.json
 
 | Order | Path | Use |
 |-------|------|-----|
-| 1 | the path in `BASTRON_CONFIG_FILE` | an explicit override |
-| 2 | `<project>/config.local.json` | per-checkout settings |
+| 1 | the path in `BASTRON_CONFIG_FILE` (or an explicit API path) | an explicit override |
+| 2 | `<project>/config.local.json` | per-checkout settings (only when running from a source checkout) |
 | 3 | `<cwd>/config.local.json` | current-directory settings |
 | 4 | `~/.config/bastron/config.json` | per-user settings for every checkout |
 | 5 | `~/.config/bastron/config.local.json` | legacy per-user settings |
@@ -80,7 +80,7 @@ plus the `models` mapping:
 | `models` | object | Role to model mapping |
 | `ollama_host` | string | Base URL of the Ollama server |
 | `api_token` | string | Bearer token for the dashboard API |
-| `data_dir` | string | Directory for the database and vector index |
+| `data_dir` | string | Directory for the database, vector index and dashboard state |
 | `reports_dir` | string | Directory for exported reports |
 | `cors_origins` | array | Allowed cross-origin list |
 | `max_upload_bytes` | integer | Upload size limit |
@@ -90,6 +90,12 @@ plus the `models` mapping:
 | `log_file` | string | Path of an additional log file |
 | `host` | string | Dashboard bind address |
 | `port` | integer | Dashboard bind port |
+| `online_mode` | boolean | Enable external API lookups (default: true) |
+| `http_timeout` | integer | HTTP request timeout in seconds (default: 30) |
+| `http_cache_ttl` | integer | HTTP cache TTL in seconds (default: 3600) |
+| `nvd_api_key` | string | NVD API key for higher rate limits |
+| `github_token` | string | GitHub token for advisory API access |
+| `osv_api_key` | string | OSV API key (if required) |
 
 ## Model Roles
 
@@ -177,7 +183,8 @@ five models correctly named the affected component of `CVE-2021-44228`, and
 one confidently described it as an SMB vulnerability. This is why the agent
 instructs the model never to state vulnerability details from memory and
 always to call `vulnerability_explainer`, which answers from a curated
-knowledge base or from the NVD and CIRCL APIs.
+knowledge base or from live lookups against NVD, OSV, GitHub Advisory and
+CIRCL.
 
 Do not route factual security questions to a model you have not checked.
 
@@ -315,10 +322,12 @@ model qwen2.5-coder:7b
 | Code review and generation | Tool calling, code training, 32k context |
 | Long log or file analysis | 64k or more context |
 | Image analysis | A model with the `vision` capability |
-| One-shot CLI commands | None. These never call the model. |
+| One-shot CLI commands | None, except that `--cve --llm` explicitly calls the local model |
 
 Models without tool support still work for one-shot commands, because those
-paths never contact Ollama.
+paths do not contact Ollama except for the explicit `--cve --llm` option.
+`--cve --live` without `--llm` fetches live vulnerability data over HTTP and
+does not call the model.
 
 ## Troubleshooting
 

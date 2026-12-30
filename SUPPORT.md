@@ -30,7 +30,7 @@ Include the following so the issue can be reproduced without a follow-up
 round trip:
 
 ```bash
-python main.py --version
+bastron --version
 python -c "import sys; print(sys.version)"
 ollama --version
 ```

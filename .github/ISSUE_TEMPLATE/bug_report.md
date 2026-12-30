@@ -12,7 +12,7 @@ A clear description of what the bug is.
 
 ## Steps to Reproduce
 
-1. Run `python main.py`
+1. Run `bastron` (or `python main.py` from a source checkout)
 2. Type `...`
 3. See error
 

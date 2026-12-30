@@ -19,16 +19,21 @@
 
 Settings are resolved in this order, highest priority first:
 
-1. Explicit command-line flag (`--model`, `--host`, `--port`)
-2. Environment variable (`BASTRON_MODEL`, `BASTRON_HOST`, `BASTRON_PORT`)
+1. Explicit overrides: command-line flags (`--model`, `--host`, `--port`) or
+   keyword arguments passed to `load_config()`
+2. Environment variables (`BASTRON_MODEL`, `BASTRON_HOST`, `BASTRON_PORT`, ...)
 3. The local configuration file (`config.json` or `config.local.json`)
-4. Built-in default
+4. Built-in defaults
+
+`BASTRON_CONFIG_FILE` selects which configuration file is loaded; it does not
+itself override individual settings.
 
 Invalid values are rejected safely: an unparsable integer, an out-of-range
 value or a value of the wrong type logs a warning and falls back to the
-default instead of failing the process. A configuration file whose root is
-not a JSON object is ignored entirely. The only exception is an unknown
-option name passed programmatically, which raises `AttributeError`.
+default instead of failing the process. An invalid `log_format` falls back to
+`json`. A configuration file that cannot be parsed or whose root is not a JSON
+object is ignored entirely. The only exception is an unknown option name
+passed programmatically, which raises `AttributeError`.
 
 ## The Local Configuration File
 
@@ -52,8 +57,8 @@ The file is searched in this order:
 
 | Order | Path |
 |-------|------|
-| 1 | the path in `BASTRON_CONFIG_FILE` |
-| 2 | `<project>/config.local.json` |
+| 1 | the path in `BASTRON_CONFIG_FILE` (or an explicit path passed to the API) |
+| 2 | `<project>/config.local.json` (only when running from a source checkout) |
 | 3 | `<cwd>/config.local.json` |
 | 4 | `~/.config/bastron/config.json` |
 | 5 | `~/.config/bastron/config.local.json` (legacy, still read) |
@@ -89,7 +94,7 @@ below:
 | `models` | object | Role to model mapping |
 | `ollama_host` | string | Base URL of the Ollama server |
 | `api_token` | string | Bearer token for the dashboard API |
-| `data_dir` | string | Directory for the database and vector index |
+| `data_dir` | string | Directory for the database, vector index and dashboard state |
 | `reports_dir` | string | Directory for exported reports |
 | `cors_origins` | array | Allowed cross-origin list |
 | `max_upload_bytes` | integer | Upload size limit in bytes |
@@ -105,6 +110,10 @@ below:
 | `nvd_api_key` | string | NVD API key for higher rate limits |
 | `github_token` | string | GitHub token for advisory API access |
 | `osv_api_key` | string | OSV API key (if required) |
+
+`data_dir` defaults to `<project>/data` in a source checkout and to
+`$XDG_DATA_HOME/bastron` (or `~/.local/share/bastron` when `XDG_DATA_HOME` is
+unset) for an installed package. `reports_dir` defaults to `<cwd>/reports`.
 
 Inspect what was resolved, with secrets masked:
 
@@ -137,14 +146,14 @@ The full model routing guide is in [MODELS.md](MODELS.md).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `BASTRON_DATA_DIR` | `<project>/data` in a checkout, `~/.local/share/bastron` once installed | Directory holding `memory.db` and `vector_index.json` |
+| `BASTRON_DATA_DIR` | `<project>/data` in a checkout, `~/.local/share/bastron` once installed (`$XDG_DATA_HOME/bastron` when set) | Directory holding `memory.db`, `vector_index.json` and managed dashboard state |
 | `BASTRON_REPORTS_DIR` | `<cwd>/reports` | Directory where exported reports are written |
 
 ### Web dashboard
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `BASTRON_API_TOKEN` | unset | When set, all `/api/*` routes require `Authorization: Bearer <token>` |
+| `BASTRON_API_TOKEN` | unset | When set, all protected `/api/*` routes except `/api/version` require `Authorization: Bearer <token>` |
 | `BASTRON_HOST` | `127.0.0.1` | Bind address for the dashboard |
 | `BASTRON_PORT` | `8000` | Bind port for the dashboard |
 | `BASTRON_CORS_ORIGINS` | unset | Comma-separated origin allowlist. Unset means cross-origin requests are refused. |
@@ -156,7 +165,7 @@ The full model routing guide is in [MODELS.md](MODELS.md).
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `BASTRON_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. `LOG_LEVEL` is accepted as a fallback. |
-| `BASTRON_LOG_FORMAT` | `json` | `json` for one object per line, `text` for human-readable output |
+| `BASTRON_LOG_FORMAT` | `json` | `json` for one object per line, `text` for human-readable output; invalid values fall back to `json` |
 | `BASTRON_LOG_FILE` | unset | Path of an additional log file. Parent directories are created automatically. |
 
 ### Online Data Fetching
@@ -180,12 +189,16 @@ The full model routing guide is in [MODELS.md](MODELS.md).
 | `--formats` | none | Export formats for `--export` |
 | `--interval` | none | Poll interval in seconds for `--monitor` |
 | `--no-memory` | none | Disables SQLite persistence for the run |
-| `--verbose` | none | Enables verbose agent output |
-| `--json` | none | Emits findings as JSON on stdout |
-| `--sarif` | none | Emits findings as SARIF 2.1.0 on stdout |
-| `--output` | none | Writes the report to a file instead of stdout |
-| `--fail-on` | none | Exit with code 2 when findings meet the threshold (`critical`, `high`, `medium`, `low`) |
+| `--verbose` | none | Enables verbose agent output; in interactive sessions also enables console logging |
+| `--json` | none | Emits findings as JSON on stdout (only for supported scan/analysis actions) |
+| `--sarif` | none | Emits findings as SARIF 2.1.0 on stdout (only for supported scan/analysis actions) |
+| `--output` | none | Writes the machine-readable report to a file instead of stdout; requires `--json` or `--sarif` |
+| `--fail-on` | none | Exit with code 2 when findings meet the threshold (`critical`, `high`, `medium`, `low`, `info`); requires `--json` or `--sarif` |
 | `--version` | none | Prints the version and exits |
+
+`--json` and `--sarif` are mutually exclusive. `--json`, `--sarif`, `--output`
+and `--fail-on` are accepted only with `--analyze-log`, `--review-code`,
+`--refactor`, `--pcap`, `--nmap`, `--deps`, `--sast` or `--check-password`.
 
 ## Directory Layout
 
@@ -206,9 +219,10 @@ The full model routing guide is in [MODELS.md](MODELS.md).
 ```
 
 Once installed, the package lives under `site-packages/bastron` and the
-data directory moves to `~/.local/share/bastron` unless `BASTRON_DATA_DIR`
-says otherwise. The data directory is created with mode `0700`, and the
-database and exported reports with mode `0600`.
+data directory moves to `$XDG_DATA_HOME/bastron` (or `~/.local/share/bastron`)
+unless `BASTRON_DATA_DIR` says otherwise. The data directory and reports
+directory are created with mode `0700`; the SQLite database and exported report
+files are written with mode `0600`.
 
 ## Persistent Data
 
@@ -217,23 +231,29 @@ The following files are created under `BASTRON_DATA_DIR`:
 | File | Contents | Backup notes |
 |------|----------|--------------|
 | `memory.db` | SQLite database with messages, reports, notes, actions and summaries | Copy the file while the agent is stopped, or use `sqlite3 memory.db ".backup out.db"` while it runs |
-| `vector_index.json` | Vector memory index | Regenerable; the knowledge base can be rebuilt with `bastron --index <dir>` |
+| `vector_index.json` | Vector memory index (and documents) | Regenerable; the knowledge base can be rebuilt with `bastron --index <dir>` |
+| `chroma/` | Persistent ChromaDB collection when the Chroma backend is active | Regenerable; only present if ChromaDB is used |
 | `dashboard.json` | Managed dashboard PID/state written by `up` | Safe to remove when no dashboard is running |
 | `logs/dashboard.log` | Background dashboard stdout/stderr written by `up` | Rotate or truncate when needed |
 
-Both are excluded from version control. They contain conversation content and
-may contain sensitive material, so treat them as confidential. The audit
-trail inside `memory.db` stores the redacted parameters of every tool call
-and whether it was approved.
+All of these are excluded from version control. They contain conversation
+content and may contain sensitive material, so treat them as confidential. The
+audit trail inside `memory.db` stores the action name, short target detail,
+status, timestamp, redacted parameters and approval flag for tool calls routed
+through the agent layer. It does not store tool results, and direct one-shot
+scanner paths bypass the action audit log.
 
 ## Logging
 
 One-shot commands and the dashboard log to stderr (and to `BASTRON_LOG_FILE`
 when set). Interactive sessions are quiet by default: no log records are
 written to the terminal, and records go only to the configured log file.
-Console diagnostics are enabled with `--verbose` (or in one-shot/dashboard
-contexts). This keeps startup output clean so the banner is always the first
-thing printed.
+In an interactive session, `--verbose` enables console diagnostics (text
+format at DEBUG level); the log file, when configured, continues to use
+`log_format` and `log_level`. This keeps default startup output clean so the
+banner is printed first. With `BASTRON_LOG_FORMAT=text` one-shot and
+dashboard console output uses the human-readable format; an invalid value
+falls back to `json`.
 
 With the default `json` format each line is a complete JSON object:
 

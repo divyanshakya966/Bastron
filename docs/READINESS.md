@@ -38,7 +38,7 @@ requirements.
 | Log threat detection | Ready | Pattern-based, well tested, high false-positive rate on unusual logs |
 | Nmap output parsing | Ready | |
 | PCAP text export analysis | Ready | Operates on tshark/Wireshark text exports, not on binary captures |
-| Vulnerability explanation | Ready | Offline knowledge base plus optional live NVD/CIRCL lookup |
+| Vulnerability explanation | Ready | Offline knowledge base plus optional live lookups across NVD, OSV, GitHub Advisory and CIRCL |
 | Password strength analysis | Ready | Entropy based |
 | Static code review | Ready with caveats | Heuristic patterns; use Bandit or Semgrep for authoritative findings |
 | SAST integration | Ready with caveats | Bandit and Semgrep when installed, built-in patterns otherwise |
@@ -48,19 +48,20 @@ requirements.
 | Project scaffolding | Ready | Four templates |
 | Report export | Ready | Markdown, HTML and a dependency-free PDF writer |
 | Log monitoring | Ready for a single host | Not a distributed collector |
-| Alerting | Ready | Console, file and webhook channels |
+| Alerting | Ready | Console, file and webhook notifier classes; the CLI monitor uses the console notifier by default |
 | Vector memory | Ready | FAISS, ChromaDB and a dependency-free fallback |
 | Project knowledge base | Ready | |
 | Web dashboard | Ready with caveats | Single process, no multi-user support, no TLS of its own; refuses a non-loopback bind without a token |
-| Machine-readable output | Ready | JSON and SARIF 2.1.0 with documented exit codes for every one-shot mode |
+| Machine-readable output | Ready | JSON and SARIF 2.1.0 with documented exit codes for the scan and analysis actions in the machine-readable set (`--analyze-log`, `--review-code`, `--refactor`, `--pcap`, `--nmap`, `--deps`, `--sast`, `--check-password`) |
 | Natural-language routing | Ready with caveats | Accuracy depends entirely on the local model |
 
 ## Ready for Production Use
 
 These can be relied on today:
 
-- **One-shot analysis in CI.** Deterministic, no model involved, machine-readable
-  output.
+- **One-shot analysis in CI.** Deterministic for the scanner and analysis
+  actions, with no model involved (except the explicit `--cve --llm` option),
+  and machine-readable output for the supported finding actions.
 - **Local triage on an analyst workstation.** The command whitelist, the
   approval gate and the local-only data flow are appropriate for this
   environment.
@@ -70,8 +71,11 @@ These can be relied on today:
   installed.
 - **The container image.** Non-root, health-checked, scanned in CI, signed and
   published to a registry.
-- **The audit trail.** Every tool call is recorded with its parameters and
-  result.
+- **The audit trail for agent-routed tool calls.** Actions record the tool
+  name, short target detail, redacted parameters, status, approval state and
+  timestamp. The table does not store tool results, and direct one-shot scanner
+  paths (including machine-readable scans) bypass the action audit log; use the
+  reports table and structured logs alongside it for incident review.
 
 ## Ready with Caveats
 
@@ -149,8 +153,9 @@ heuristics and public APIs, not licensed vulnerability intelligence.
 
 **Can it run fully offline?**
 Yes, with two caveats. The model must be pulled in advance, and live CVE
-lookups must not be requested. The bundled advisory database, the offline
-vulnerability knowledge base and all scanners work without network access.
+lookups must not be requested (or set `BASTRON_ONLINE_MODE=false`). The bundled
+advisory database, the offline vulnerability knowledge base and all scanners
+work without network access.
 
 **Is the data safe to keep on a laptop?**
 It contains conversation history, report contents and indexed project code.

@@ -43,9 +43,9 @@ Key properties:
 | No raw shell execution | Fixed command whitelist, blocked shell metacharacters, no pipes or redirection |
 | Human approval for destructive actions | Sensitive commands and paths require an explicit approval, enforced by a signed token bound to the exact action and target |
 | The model cannot approve itself | Privileged parameters are stripped from every model-issued tool call |
-| Local data | No cloud model provider; outbound calls only to the configured Ollama host and opt-in CVE lookups |
+| Local data | No cloud model provider; outbound calls only to the configured Ollama host and opt-in CVE lookups (NVD, OSV, GitHub Advisory and CIRCL) |
 | No third-party assets | The dashboard serves its own CSS and JavaScript under a strict CSP |
-| Auditable | Every tool invocation is written to SQLite; requests are logged with identifiers |
+| Auditable | Tool calls routed through the agent layer are written to SQLite with redacted parameters and approval state; HTTP requests are logged with identifiers. Direct one-shot scanner paths (including `--json`/`--sarif` scans) bypass the action audit log, and the audit table does not store tool results. |
 
 Known limitations are listed under *Accepted Risks* in the threat model. They
 are deliberate design decisions, not oversights, and the mitigations are
@@ -64,9 +64,11 @@ Before running the dashboard anywhere other than localhost:
    `no-new-privileges`, as in the supplied `docker-compose.yml`.
 5. Keep the data directory and the reports directory on encrypted volumes
    with restricted permissions. They contain conversation content and analysis
-   results. The tool creates them with mode `0700` and `0600` respectively.
+   results. The tool creates both directories with mode `0700` and writes the
+   database and exported report files with mode `0600`.
 6. Ensure the Ollama endpoint is not reachable from untrusted networks.
-7. Disable live CVE lookups where outbound traffic is not permitted.
+7. Disable live CVE lookups where outbound traffic is not permitted
+   (`BASTRON_ONLINE_MODE=false`).
 
 The full checklist is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -74,11 +76,12 @@ The full checklist is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| 1.2.x | Yes | Current release |
-| 1.1.x | Security fixes only | Upgrade recommended |
-| < 1.1 | No | Upgrade required |
+| 1.0.x | Yes | Current release series |
+| < 1.0 | No | Upgrade required |
 
-See [VERSIONING.md](VERSIONING.md) for the release and support policy.
+Only the latest minor series receives full support. A previous minor series
+receives critical security fixes for up to three months after a new minor
+release. See [VERSIONING.md](VERSIONING.md) for the release and support policy.
 
 ## Supply Chain Controls
 

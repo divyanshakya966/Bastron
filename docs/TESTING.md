@@ -34,7 +34,7 @@ pytest tests/ --cov=src/bastron --cov-report=html   # open htmlcov/index.html
 Enforce the coverage gate used in CI:
 
 ```bash
-pytest tests/ --cov=src/bastron --cov-fail-under=70
+pytest tests/ --cov=src/bastron --cov-fail-under=65
 ```
 
 Run a single file or test:
@@ -69,6 +69,8 @@ mypy
 | `tests/test_model_routing.py` | Local configuration files, role routing, model discovery |
 | `tests/test_approval_gate.py` | Approval tokens, the sensitive-path gate, the rejection of model-issued privileged parameters |
 | `tests/test_machine_output.py` | JSON and SARIF emission, the `--fail-on` threshold and the exit codes |
+| `tests/test_release_101*.py` | Structured findings, config validation and migration, new CLI commands, machine output, and managed dashboard lifecycle |
+| `tests/test_fuzz.py` | Atheris fuzz harnesses for the log analyzer, vulnerability explainer, code reviewer and password checker (skipped when Atheris is absent) |
 
 ## Test Strategy
 
@@ -153,17 +155,18 @@ pre-commit run --all-files
 
 The hooks enforce trailing-whitespace and end-of-file fixes, YAML, TOML and
 JSON validation, merge-conflict detection, private-key detection, consistent
-line endings, file size limits, `ruff`, `black` in check mode, secret
-detection with `gitleaks` and spell checking with `typos`.
+line endings, file size limits, `ruff` linting and formatting, `flake8`,
+`black` in check mode, secret detection with `gitleaks` and spell checking
+with `typos`.
 
 ## Continuous Integration
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | Push, pull request, manual | Lint, tests across Python 3.10 to 3.15 on Linux, macOS and Windows, end-to-end CLI and dashboard smoke test, container build and Trivy scan |
-| `codeql.yml` | Push, pull request, weekly schedule | CodeQL analysis for Python |
-| `security.yml` | Push, pull request, weekly schedule | Secret scan, dependency review, dependency audit, filesystem scan, SBOM, Semgrep, OpenSSF Scorecard |
-| `container.yml` | Push, pull request, manual | Multi-architecture image build, scan, push to GHCR, cosign signing |
+| `ci.yml` | Push, pull request, manual | Lint; tests on Ubuntu with Python 3.10–3.13 and 3.15 plus macOS/Windows with Python 3.12; end-to-end CLI and dashboard smoke test; container build and Trivy scan; Debian and RPM package builds |
+| `codeql.yml` | Push, pull request, weekly schedule, manual | CodeQL analysis for Python |
+| `security.yml` | Push, pull request, weekly schedule, manual | Secret scan, dependency review on PRs, dependency audit, filesystem scan, SBOM, Semgrep, fuzzing and OpenSSF Scorecard on the default branch |
+| `container.yml` | Push, pull request, weekly schedule, manual | Multi-architecture image build, scan, push to GHCR, cosign signing |
 | `release.yml` | Tag `v*`, manual | Version verification, tests, SBOM, GitHub release, cosign attestation |
 
 Branch protection should require the `CI`, `Security` and `CodeQL` workflows
@@ -178,8 +181,11 @@ mkdir -p .tmp
 printf 'Jan 15 14:01:22 server sshd[1]: Failed password for root from 10.0.0.1 port 22 ssh2\n' > .tmp/auth.log
 bastron --analyze-log .tmp/auth.log | grep -q "SSH Brute Force"
 
-python -m uvicorn web.app:create_app --factory --host 127.0.0.1 --port 8099 &
-sleep 3
+python -m uvicorn bastron.web.app:create_app --factory --host 127.0.0.1 --port 8099 &
+for _ in $(seq 1 30); do
+  curl -fsS http://127.0.0.1:8099/health > /dev/null && break
+  sleep 1
+done
 curl -fsS http://127.0.0.1:8099/health
 curl -fsS -D - -o /dev/null http://127.0.0.1:8099/ | grep -i content-security-policy
 kill %1
@@ -189,7 +195,10 @@ kill %1
 
 - No property-based testing for the parsers.
 - No load or soak testing of the dashboard.
-- No fuzzing of the log and PCAP parsers with malformed input.
+- Fuzzing covers the log analyzer, vulnerability explainer, code reviewer and
+  password checker, not the PCAP or nmap parsers. The harness is skipped when
+  Atheris is unavailable, and CI runs a short instrumented smoke check rather
+  than a long fuzz campaign.
 - The optional backends (FAISS, ChromaDB, Bandit, Semgrep, pip-audit) are not
   exercised in CI because the packages are not installed there.
 - No end-to-end test against a live Ollama instance; the inference contract is
