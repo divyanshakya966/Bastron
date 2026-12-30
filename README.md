@@ -549,6 +549,7 @@ Or use the Makefile targets: `make install-dev`, `make test`, `make lint`,
 | `security.yml` | Secret scanning, dependency review and audit of the hash-pinned lockfile, filesystem scan, SBOM, Semgrep, fuzzing smoke check, OpenSSF Scorecard |
 | `container.yml` | Multi-architecture image build, scan, push to GHCR, cosign signing |
 | `release.yml` | Version verification, tests, SBOM, GitHub release, attestation |
+| `publish-pypi.yml` | Version verification, tests, sdist/wheel build and PyPI trusted publishing |
 
 The pipeline enforces a coverage floor of 65 percent. Current coverage is 73
 percent across 312 passing tests. Details are in [docs/TESTING.md](docs/TESTING.md).

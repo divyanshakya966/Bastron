@@ -168,6 +168,7 @@ with `typos`.
 | `security.yml` | Push, pull request, weekly schedule, manual | Secret scan, dependency review on PRs, dependency audit, filesystem scan, SBOM, Semgrep, fuzzing and OpenSSF Scorecard on the default branch |
 | `container.yml` | Push, pull request, weekly schedule, manual | Multi-architecture image build, scan, push to GHCR, cosign signing |
 | `release.yml` | Tag `v*`, manual | Version verification, tests, SBOM, GitHub release, cosign attestation |
+| `publish-pypi.yml` | Tag `v*`, manual | Version verification, tests, sdist/wheel build and PyPI trusted publishing |
 
 Branch protection should require the `CI`, `Security` and `CodeQL` workflows
 to pass before a pull request can be merged.

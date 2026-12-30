@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- Tagged releases are built as source distributions and wheels and published to PyPI using GitHub OIDC trusted publishing
+
+---
+
 ## [1.0.1] — 2026-12-29
 
 ### Added
